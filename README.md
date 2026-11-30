@@ -8,7 +8,7 @@ Los datos solo cargan con la clave de acceso que entrega la UTAI. El código de 
 
 ## Pestañas
 
-- **Resumen**: cifras generales, paso del registro en que está cada proceso, acto del cronograma que se realiza hoy, alertas de convocatoria pública sin invitación previa a la agricultura familiar y avance por UT/OCT con su sectorista.
+- **Resumen**: cifras generales, paso del registro en que está cada proceso, acto del cronograma que se realiza hoy, alertas de convocatoria pública sin invitación a la agricultura familiar culminada antes de su inicio y avance por UT/OCT con su sectorista.
 - **Procesos**: lista con estado a la fecha, avance de los 12 pasos del numeral 7 de la Directiva, acto del cronograma, ámbito y resultado. Se descarga en CSV. Cada fila abre el detalle del proceso (pasos, cronograma, postores, resultados y precios).
 - **Cronograma**: agenda de los próximos 7, 14 o 30 días y diagrama de los cronogramas (Anexo 3) con la fecha de hoy.
 - **Resultados y precios**: paquetes adjudicados y desiertos, proporción de alimentos adjudicados por invitación directa AF por UT/OCT, precios adjudicados por alimento (mínimo, mediana y máximo) y resultados por paquete.
@@ -19,7 +19,7 @@ Los filtros (sectorista, UT/OCT, modalidad y búsqueda) se aplican a todas las p
 ## Archivos
 
 - `index.html`: estructura y estilos.
-- `logica.js`: reglas sin pantalla (estado a la fecha, acto vigente, alertas AF, agenda, precios). Son las mismas de la herramienta 2.0.36 (`Calc.estadoPorFechas` y `Calc.alertasAgriculturaFamiliar`).
+- `logica.js`: reglas sin pantalla (estado a la fecha, acto vigente, alertas AF, agenda, precios). Son las mismas de la herramienta 2.0.58 (`Calc.estadoPorFechas` y `Calc.alertasAgriculturaFamiliar`).
 - `app.js`: la pantalla.
 - `boot.mjs`: ingreso con la clave (Firebase Authentication) y lectura en vivo de Firestore.
 - `apps-script/TableroConvocatorias.gs`: archivo que se agrega a la herramienta de convocatorias para publicar en Firestore.

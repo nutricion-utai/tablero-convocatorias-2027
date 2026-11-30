@@ -1,7 +1,8 @@
 /*
  * Lógica del tablero de convocatorias 2027 (sin pantalla): estados a la fecha, actos del cronograma,
  * alertas de agricultura familiar, agregados y formatos. Las reglas son las mismas de la herramienta
- * (Calc.estadoPorFechas y Calc.alertasAgriculturaFamiliar, versión 2.0.36).
+ * (Calc.estadoPorFechas y Calc.alertasAgriculturaFamiliar, versión 2.0.58; el estado de cada proceso llega calculado con la
+ * versión 2.0.59, en la que un paquete sin propuestas cuenta como desierto).
  */
 (function (raiz) {
   'use strict';
@@ -104,12 +105,17 @@
   }
 
   /**
-   * Convocatorias públicas iniciadas ('alta') o programadas ('previa') sin una invitación directa a la agricultura familiar
-   * de la misma UT/OCT que empiece antes o el mismo día (Ley N° 31071, Ley de Compras Estatales de Alimentos de Origen en la
-   * Agricultura Familiar; numeral 7 de la Directiva v8). Mismo criterio que la herramienta.
+   * Convocatorias públicas iniciadas ('alta') o programadas ('previa') sin una invitación directa a la agricultura familiar de la
+   * misma UT/OCT culminada antes de su inicio, sea cual sea su resultado: con resultado registrado (adjudicada o desierta) o con la
+   * fecha de resultados de su cronograma anterior al inicio de la convocatoria pública (Memorando Múltiple N° 000784-2026-MIDIS/PNCM-UTAI;
+   * Ley N° 31071, Ley de Compras Estatales de Alimentos de Origen en la Agricultura Familiar). Mismo criterio que la herramienta 2.0.58
+   * (antes bastaba con que la invitación AF empezara antes o el mismo día).
    */
   function alertasAF(procesos, hoy) {
     var ini = function (p) { return p.actos && p.actos.length ? p.actos[0][0] : ''; };
+    var fin = function (p) { return p.actos && p.actos.length ? p.actos[p.actos.length - 1][1] : ''; };
+    var res = function (p) { return p.actos && p.actos.length > 5 ? p.actos[5][1] : fin(p); }; // resultados de la selección
+    var culminada = function (a, i0) { var r = res(a); return /^(Adjudicado|Desierto)$/.test(String(a.est || '')) || (!!r && r < i0); };
     var porUT = {};
     procesos.filter(function (p) { return String(p.est) !== 'Cancelado'; }).forEach(function (p) {
       var u = porUT[p.ut] = porUT[p.ut] || { af: [], cp: [] };
@@ -120,10 +126,10 @@
       var u = porUT[k];
       u.cp.forEach(function (p) {
         var i0 = ini(p); if (!i0) return;
-        if (u.af.some(function (a) { return ini(a) && ini(a) <= i0; })) return;
-        var af = u.af.filter(ini).sort(function (a, b) { return ini(a) < ini(b) ? -1 : 1; })[0] || null;
+        if (u.af.some(function (a) { return culminada(a, i0); })) return;
+        var af = u.af.filter(ini).sort(function (a, b) { return res(a) < res(b) ? -1 : 1; })[0] || null; // la invitación AF que culmina primero
         out.push({ nivel: i0 > hoy ? 'previa' : 'alta', id: p.id, ut: p.ut, utn: p.utn, zona: p.zona, conv: p.conv, inicio: i0, nAF: u.af.length,
-          af: af ? { id: af.id, zona: af.zona, conv: af.conv, inicio: ini(af) } : null });
+          af: af ? { id: af.id, zona: af.zona, conv: af.conv, inicio: ini(af), fin: fin(af), resultados: res(af) } : null });
       });
     });
     return out.sort(function (a, b) { return (a.nivel === 'alta' ? 0 : 1) - (b.nivel === 'alta' ? 0 : 1) || String(a.utn).localeCompare(String(b.utn), 'es') || (a.inicio < b.inicio ? -1 : 1); });

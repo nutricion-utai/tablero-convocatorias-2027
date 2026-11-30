@@ -19,7 +19,7 @@
   };
   var H = {};      // acciones que entrega boot.mjs: pedirPrecios(), salir()
   var VISTAS = { res: ['#vRes', 'resumen'], pro: ['#vPro', 'procesos'], cro: ['#vCro', 'cronograma'], pre: ['#vPre', 'resultados'], act: ['#vAct', 'actividad'] };
-  var NOMBRE_EST = { curso: 'en curso', alerta: 'con alerta de agricultura familiar', alta: 'con convocatoria pública iniciada sin AF' };
+  var NOMBRE_EST = { curso: 'en curso', alerta: 'con alerta de agricultura familiar', alta: 'con convocatoria pública iniciada sin AF culminada' };
 
   // ==================================================================== datos que llegan
   function setMeta(m) { S.meta = m; opcionesFiltros(); programar(); }
@@ -115,6 +115,8 @@
     }
     return (p.res || []).filter(function (r) { return r.p === k && r.s; }).map(function (r) { return { nom: r.nom, pf: r.pf }; });
   }
+  /** Regularización de un proceso realizado manualmente (herramienta 2.0.55; se publica desde la 2.0.59). */
+  function tagReg(p) { return p.reg ? ' <span class="tag reg" title="Regularización de un proceso realizado manualmente">Regularización</span>' : ''; }
   function tituloProc(p) { return esc(p.zona || '(sin zona)') + ' <span class="muted">· ' + esc(String(p.conv || '').toLowerCase()) + '</span>'; }
   function filtroActivoTxt() {
     var f = S.f, t = [];
@@ -179,13 +181,13 @@
     // alertas de agricultura familiar
     var al = arr.alertas.filter(function (a) { return base.some(function (p) { return p.id === a.id; }); });
     if (al.length) {
-      h += '<div class="card alerta"><h2><span class="ico-crit" aria-hidden="true">!</span>Convocatoria pública sin invitación previa a la agricultura familiar</h2>' +
+      h += '<div class="card alerta"><h2><span class="ico-crit" aria-hidden="true">!</span>Convocatoria pública sin invitación a la agricultura familiar culminada</h2>' +
         '<p class="nota">La Directiva v8 empieza el año por la invitación directa a la agricultura familiar (Ley N° 31071, Ley de Compras Estatales de Alimentos de Origen en la Agricultura Familiar). ' +
-        'Se lista cada convocatoria pública que empezó o está programada sin una invitación AF de la misma UT/OCT que empiece antes o el mismo día.</p><ul class="lista-al">' +
+        'Se lista cada convocatoria pública que empezó o está programada sin que una invitación AF de la misma UT/OCT haya culminado antes de su inicio, sea cual sea su resultado: con resultado registrado (adjudicada o desierta) o con la fecha de resultados de su cronograma anterior (Memorando Múltiple N° 000784-2026-MIDIS/PNCM-UTAI).</p><ul class="lista-al">' +
         al.map(function (a) {
           return '<li><span class="tag ' + (a.nivel === 'alta' ? 'crit' : 'warn') + '">' + (a.nivel === 'alta' ? 'Iniciada' : 'Programada') + '</span> <button class="lnk" data-abrir="' + esc(a.id) + '">' +
             esc(a.utn) + ' · ' + esc(a.zona) + '</button>: ' + (a.nivel === 'alta' ? 'empezó' : 'empieza') + ' el ' + L.fecha(a.inicio) +
-            (a.af ? '; su invitación AF ' + esc(a.af.zona) + ' empieza el ' + L.fecha(a.af.inicio) : a.nAF ? '; su invitación AF aún no tiene cronograma' : '; no registra invitaciones AF') + '.</li>';
+            (a.af ? '; su invitación AF ' + esc(a.af.zona) + (a.af.inicio > a.inicio ? ' empieza el ' + L.fecha(a.af.inicio) : ' tiene sus resultados programados para el ' + L.fecha(a.af.resultados || a.af.fin)) : a.nAF ? '; su invitación AF aún no tiene cronograma' : '; no registra invitaciones AF') + '.</li>';
         }).join('') + '</ul></div>';
     }
 
@@ -222,8 +224,8 @@
     h += '<div class="scroll"><table class="tb procs"><thead><tr><th class="nro">N°</th><th>UT/OCT · Zona o CG</th><th>Estado a la fecha</th><th>Avance del registro</th><th>Cronograma</th><th class="n">CG</th><th class="n">SA</th><th class="n">Niñas y niños</th><th>Resultado</th><th>Actualizado</th></tr></thead><tbody>' +
       ps.map(function (p, i) {
         var rec = S.recientes.get(p.id), nuevo = rec && ahora - rec < 8000;
-        return '<tr class="fila' + (nuevo ? ' nuevo' : '') + '" data-abrir="' + esc(p.id) + '" tabindex="0"><td class="nro">' + (i + 1) + '</td><td><div class="t1">' + esc(p.utn) + ' ' + chipMod(p.mod) + '</div><div class="t2">' + tituloProc(p) + '</div>' +
-          (p.alerta ? '<div class="t3"><span class="tag ' + (p.alerta === 'alta' ? 'crit' : 'warn') + '">' + (p.alerta === 'alta' ? 'Iniciada sin AF previa' : 'Programada sin AF previa') + '</span></div>' : '') +
+        return '<tr class="fila' + (nuevo ? ' nuevo' : '') + '" data-abrir="' + esc(p.id) + '" tabindex="0"><td class="nro">' + (i + 1) + '</td><td><div class="t1">' + esc(p.utn) + ' ' + chipMod(p.mod) + tagReg(p) + '</div><div class="t2">' + tituloProc(p) + '</div>' +
+          (p.alerta ? '<div class="t3"><span class="tag ' + (p.alerta === 'alta' ? 'crit' : 'warn') + '">' + (p.alerta === 'alta' ? 'Iniciada sin AF culminada' : 'Programada sin AF culminada') + '</span></div>' : '') +
           '</td><td>' + badgeEst(p.e) + (p.reprog ? '<div class="t3">Reprogramado</div>' : '') + '</td><td class="avt"><div class="t2">' + esc(L.PASO_CORTO[p.paso] || '') + '</div>' + barraAvance(p.pasosOk) +
           ' <span class="tn">' + p.pasosOk + '/12</span>' + (p.pend && !L.FINALES.test(p.e) ? '<div class="t3">Pendiente: ' + esc(p.pend) + '</div>' : '') + '</td><td class="sm act-' + p.acto.tipo + '">' + esc(p.acto.texto) + '</td>' +
           '<td class="n">' + num(p.ncg) + '</td><td class="n">' + num(p.nsa) + '</td><td class="n">' + num(p.nin) + '</td><td class="sm">' + resultadoTxt(p) + '</td><td class="sm"><div>' + esc(L.haceCuanto(p.act)) + '</div><div class="t3">' + esc(p.esp || '') + '</div></td></tr>';
@@ -233,11 +235,11 @@
   function descargarCSV() {
     var ps = ordenar(filtrar(todos()));
     var cab = ['UT/OCT', 'Sectorista', 'Modalidad', 'Convocatoria', 'Zona o CG', 'Provincias', 'Distritos', 'Estado a la fecha', 'Paso vigente', 'Pasos completos (de 12)', 'Pendiente', 'Inicio del cronograma',
-      'Fin del cronograma', 'Acto a la fecha', 'Reprogramado', 'N° de CG', 'N° de SA', 'N° de niñas y niños', 'N° de alimentos', 'N° de propuestas', 'Resultado por paquete', 'Alerta AF', 'Especialista', 'Actualizado', 'ID'];
+      'Fin del cronograma', 'Acto a la fecha', 'Reprogramado', 'N° de CG', 'N° de SA', 'N° de niñas y niños', 'N° de alimentos', 'N° de propuestas', 'Resultado por paquete', 'Alerta AF', 'Regularización', 'Especialista', 'Actualizado', 'ID'];
     var filas = ps.map(function (p) {
       return [p.utn, p.sect, L.MODALIDAD[p.mod] || p.mod, p.conv, p.zona, p.prov, p.dist, p.e, L.nombrePaso(p.mod, p.paso), p.pasosOk, p.pend, L.fecha(p.ini), L.fecha(p.fin), p.acto.texto, p.reprog ? 'Sí' : '',
         p.ncg, p.nsa, p.nin, p.nali, p.npos, Object.keys(p.resPaq || {}).map(function (k) { return k + ': ' + p.resPaq[k]; }).join('; '),
-        p.alerta === 'alta' ? 'Iniciada sin AF previa' : p.alerta === 'previa' ? 'Programada sin AF previa' : '', p.esp, L.fechaHora(p.act), p.id];
+        p.alerta === 'alta' ? 'Iniciada sin AF culminada' : p.alerta === 'previa' ? 'Programada sin AF culminada' : '', p.reg ? 'Sí' : '', p.esp, L.fechaHora(p.act), p.id];
     });
     var csv = '﻿' + [cab].concat(filas).map(function (r) { return r.map(function (v) { v = v === null || v === undefined ? '' : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
     var a = document.createElement('a');
@@ -430,7 +432,7 @@
     var p0 = S.P.get(S.abierto), y = m.scrollTop;
     if (!p0) { m.innerHTML = '<button class="cerrar" aria-label="Cerrar">×</button>' + vacio('Este proceso ya no está en el tablero (se eliminó o se marcó como proceso de prueba).'); return; }
     var hoy = L.hoyLima(), p = Object.assign({}, p0, { e: L.estadoHoy(p0, hoy), acto: L.actoHoy(p0, hoy), sect: sectoristaDe(p0.ut) });
-    var h = '<button class="cerrar" aria-label="Cerrar">×</button><div class="m-cab"><div class="eyebrow">' + esc(p.utn) + ' · ' + esc(L.MODALIDAD[p.mod] || p.mod) + '</div><h2>' + esc(p.zona) + ' <span class="muted">' + esc(String(p.conv).toLowerCase()) + '</span></h2>' +
+    var h = '<button class="cerrar" aria-label="Cerrar">×</button><div class="m-cab"><div class="eyebrow">' + esc(p.utn) + ' · ' + esc(L.MODALIDAD[p.mod] || p.mod) + '</div><h2>' + esc(p.zona) + ' <span class="muted">' + esc(String(p.conv).toLowerCase()) + '</span>' + tagReg(p) + '</h2>' +
       '<div class="m-est">' + badgeEst(p.e) + ' <span class="muted">' + esc(p.acto.texto) + '</span></div>' +
       '<div class="m-dat"><span>Especialista: <b>' + esc(p.esp || 'sin dato') + '</b></span><span>Sectorista: <b>' + esc(p.sect || '') + '</b></span><span title="' + esc(L.fechaHora(p.act)) + '">Actualizado ' + esc(L.haceCuanto(p.act)) + '</span></div>' +
       (p.estM ? '<div class="m-nota">Motivo del estado: ' + esc(p.estM) + '</div>' : '') + '</div>';
