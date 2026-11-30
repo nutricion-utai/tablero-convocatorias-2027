@@ -27,6 +27,8 @@
  *   - v2.0.50: un paquete solo figura desierto cuando su evaluación terminó (un
  *     postor sin cotización evaluada queda pendiente) y los pasos marcados como
  *     completos son solo los que se alcanzaron en orden.
+ *   - v2.0.59: la regularización de un proceso hecho a mano trae reg: 1 (la
+ *     página la muestra con su etiqueta).
  *   - Los procesos de prueba no se publican (y se retiran si cambian a prueba).
  *   - Un activador revisa cada hora todos los procesos y corrige diferencias
  *     (cambios hechos a mano en la base, usuarios, sectorización).
@@ -318,6 +320,7 @@ function tcConstruir_(proc, idx, ctx) {
   };
   if (Object.keys(md).length) doc.md = md;
   if (Object.keys(npq).length) doc.npq = npq;
+  try { if (Calc.esRegularizacion(proc)) doc.reg = 1; } catch (e) { } // v2.0.59: solo en las regularizaciones, para no cambiar los demás documentos
   var d = JSON.stringify(doc), ahora = tcAhora_();
   var out = { doc: doc, proc: { d: d, h: tcHash_(d), v: doc.ver, t: ahora }, precios: null };
   if (filas.length) {
