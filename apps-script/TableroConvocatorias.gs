@@ -518,7 +518,7 @@ var TC_DOCS = { ANEXO1: 'Anexo 1 (Zona o CG)', COT: 'Anexo 2 (cotización)', CRO
   CARTA21F: 'Anexo 21-F (carta de compromiso)' };
 /** Nombres de los datos que cambian, para el detalle de cada registro. */
 var TC_NOMBRES = {
-  linea: { dosif: 'dosificación', forma: 'presentación', unidad: 'unidad', admiteLata: 'lata', lataMin: 'lata', lataMax: 'lata', principal: 'alimento principal',
+  linea: { dosif: 'dosificación', forma: 'presentación', envase: 'presentación', unidad: 'unidad', admiteLata: 'lata', lataMin: 'lata', lataMax: 'lata', principal: 'alimento principal',
     precision: 'precisión', tca: 'TCA', nombre: 'nombre', grupo: 'grupo', idMaestra: 'alimento de la lista', tipo: 'tipo', variedad: 'variedad', variedades: 'variedad' },
   postor: { precios: 'precios', doc: 'evaluación documentaria', alm: 'evaluación de almacén', c1: 'criterios de la cotización', c2: 'criterios de la cotización',
     c3: 'criterios de la cotización', d2: 'criterios de la cotización', puntaje: 'puntaje', fechaRec: 'fecha de recepción', horaRec: 'hora de recepción',
