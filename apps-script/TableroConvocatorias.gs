@@ -29,6 +29,13 @@
  *     completos son solo los que se alcanzaron en orden.
  *   - v2.0.59: la regularización de un proceso hecho a mano trae reg: 1 (la
  *     página la muestra con su etiqueta).
+ *   - v2.0.72: además de la lista general (los TC.VIVO_MAX últimos registros de
+ *     todas las UT/OCT), cada UT/OCT guarda sus TC.VIVO_UT_MAX últimos registros
+ *     en su propio documento, para que la pestaña Actividad filtrada por UT/OCT
+ *     no dependa de lo que registren las demás. Se lee el documento de la UT/OCT
+ *     en cada guardado (ya va dentro del bloqueo de escribirProceso_); el primer
+ *     documento de una UT/OCT se arma con sus registros de la lista general, y
+ *     la sincronización de cada hora crea los que falten.
  *   - Los procesos de prueba no se publican (y se retiran si cambian a prueba).
  *   - Un activador revisa cada hora todos los procesos y corrige diferencias
  *     (cambios hechos a mano en la base, usuarios, sectorización).
@@ -37,7 +44,8 @@
  * Dónde escribe (proyecto Firebase "tablero-envios-pncm", el mismo del
  * tablero de envíos):
  *   conv2027/meta                      UT/OCT, sectorización y feriados
- *   conv2027/vivo                      últimos registros (aviso en vivo)
+ *   conv2027/vivo                      últimos registros de todas las UT/OCT (aviso en vivo)
+ *   conv2027/datos/vivo/{UT}           v2.0.72: últimos registros de cada UT/OCT
  *   conv2027/datos/procesos/{id}       un documento por proceso real
  *   conv2027/datos/precios/{id}        precios adjudicados del proceso
  * Las reglas de Firestore solo dejan leer conv2027 con la clave del tablero
@@ -66,6 +74,8 @@ var TC = {
   RAIZ: 'conv2027',
   SECTORISTA_RESTO: 'Luis Enrique Gutiérrez López',   // UT/OCT sin sectorista registrado en USUARIOS
   VIVO_MAX: 60,                                         // registros que muestra el aviso en vivo
+  VIVO_UT_MAX: 20,                                      // v2.0.72: últimos registros que guarda cada UT/OCT
+  VIVO_UT_CARACTERES: 300000,                           // v2.0.72: tamaño máximo de la lista de una UT/OCT (Firestore admite 1 MiB por documento)
   VIVO_TROZO: 3000,                                     // v2.0.46: caracteres por propiedad (cada una admite ~9 KB)
   VIVO_PARTES: 15,                                      // v2.0.46: propiedades como máximo para la lista en vivo
   TIEMPO_MAX_MS: 240000,                                // la sincronización se detiene antes del límite de 6 minutos
@@ -88,9 +98,8 @@ function tcPublicarProceso_(proc, usuario, anterior) {
       try { det = tcDetalleCambios_(anterior, proc); } catch (e) { console.warn('Detalle del registro ' + proc.id + ': ' + e.message); }
       det.forEach(function (x) { if (x[0] && paq.indexOf(x[0]) < 0) paq.push(x[0]); });
       paq = Calc.PAQUETES.filter(function (c) { return paq.indexOf(c) >= 0; }).concat(paq.filter(function (c) { return Calc.PAQUETES.indexOf(c) < 0; }));
-      cambios = tcCambiosDe_(b);
-      cambios.push(tcEvento_({ id: proc.id, ut: b.doc.utn, z: b.doc.zona, m: b.doc.mod, c: b.doc.conv,
-        a: Number(proc.version) === 1 ? 'Registró el proceso' : tcTextoAvance_(b.doc), u: tcNombreUsuario_(usuario), p: paq, d: det }));
+      cambios = tcCambiosDe_(b).concat(tcEvento_({ id: proc.id, ut: b.doc.utn, z: b.doc.zona, m: b.doc.mod, c: b.doc.conv,
+        a: Number(proc.version) === 1 ? 'Registró el proceso' : tcTextoAvance_(b.doc), u: tcNombreUsuario_(usuario), p: paq, d: det }, b.doc.ut));
     }
     tcLote_(cambios, 1);
   } catch (e) { tcError_('Publicar ' + (proc && proc.id), e); }
@@ -101,8 +110,8 @@ function tcRetirarProceso_(p, usuario) {
   try {
     if (!tcActivo_() || !p || !p.id) return;
     var cambios = tcBorrarDocs_(p.id);
-    if (!tcEsPrueba_(p)) cambios.push(tcEvento_({ id: p.id, ut: p.utNombre || p.ut, z: p.zona, m: p.modalidad, c: p.convocatoria,
-      a: 'Eliminó el proceso', u: tcNombreUsuario_(usuario), p: [], d: [] }));
+    if (!tcEsPrueba_(p)) cambios = cambios.concat(tcEvento_({ id: p.id, ut: p.utNombre || p.ut, z: p.zona, m: p.modalidad, c: p.convocatoria,
+      a: 'Eliminó el proceso', u: tcNombreUsuario_(usuario), p: [], d: [] }, p.ut));
     tcLote_(cambios, 1);
   } catch (e) { tcError_('Retirar ' + (p && p.id), e); }
 }
@@ -137,6 +146,7 @@ function tcBorrarTablero() {
   ['procesos', 'precios'].forEach(function (c) {
     tcListar_(TC.RAIZ + '/datos/' + c).forEach(function (d) { cambios.push({ ruta: TC.RAIZ + '/datos/' + c + '/' + d.id, borrar: true }); });
   });
+  tcListar_(TC.RAIZ + '/datos/vivo', ['t']).forEach(function (d) { cambios.push({ ruta: TC.RAIZ + '/datos/vivo/' + d.id, borrar: true }); }); // v2.0.72
   ['meta', 'vivo', 'estado'].forEach(function (n) { cambios.push({ ruta: TC.RAIZ + '/' + n, borrar: true }); });
   tcLote_(cambios, 3);
   try { tcVivoGuardar_(PropertiesService.getScriptProperties(), ''); } catch (e) { }
@@ -152,6 +162,7 @@ function tcDiagnosticoTablero() {
     'Activador de cada hora: ' + (activ ? 'sí' : 'no'),
     'Procesos reales en la base: ' + reales.length,
     'Procesos publicados: ' + procs.length + ' (con precios adjudicados: ' + precios.length + ')',
+    'UT/OCT con su lista de últimos registros: ' + tcListar_(TC.RAIZ + '/datos/vivo', ['t']).length, // v2.0.72
     'Última sincronización completa: ' + (prop_('TC_ULTIMA_SINC') || 'ninguna'),
     'Último error: ' + (prop_('TC_ULTIMO_ERROR') || 'ninguno')
   ].join('\n'));
@@ -206,6 +217,7 @@ function tcSincronizarTodo() {
       Object.keys(pubPre).forEach(function (id) { if (!(id in vig) && pub[id] === undefined) cambios.push({ ruta: TC.RAIZ + '/datos/precios/' + id, borrar: true }); });
     }
     if (!metaPub || tcCampo_(metaPub.fields, 'h') !== meta.h) cambios.push({ ruta: TC.RAIZ + '/meta', datos: meta });
+    try { cambios = cambios.concat(tcSembrarVivoUT_()); } catch (e) { console.warn('Últimos registros por UT/OCT: ' + e.message); } // v2.0.72
     var ahora = tcAhora_();
     cambios.push({ ruta: TC.RAIZ + '/estado', datos: { d: JSON.stringify({ sinc: ahora, procesos: Object.keys(vig).length, incompleta: incompleta }), t: ahora } });
     tcLote_(cambios, 3);
@@ -375,8 +387,11 @@ function tcBorrarDocs_(id) {
   return [{ ruta: TC.RAIZ + '/datos/procesos/' + id, borrar: true }, { ruta: TC.RAIZ + '/datos/precios/' + id, borrar: true }];
 }
 
-/** Agrega un registro al aviso en vivo (últimos TC.VIVO_MAX) y devuelve la escritura del documento conv2027/vivo. */
-function tcEvento_(e) {
+/**
+ * Agrega un registro al aviso en vivo (últimos TC.VIVO_MAX de todas las UT/OCT) y, v2.0.72, a la lista de su UT/OCT (utc: código).
+ * Devuelve las escrituras: el documento conv2027/vivo y, si se pudo leer la lista de la UT/OCT, conv2027/datos/vivo/{UT}.
+ */
+function tcEvento_(e, utc) {
   e.t = tcAhora_();
   var props = PropertiesService.getScriptProperties(), lista = [];
   try { lista = JSON.parse(tcVivoLeer_(props) || '[]'); } catch (x) { lista = []; }
@@ -386,7 +401,46 @@ function tcEvento_(e) {
   while (d.length > max && lista.length > 5) { lista.pop(); d = JSON.stringify(lista); }
   // si no se puede guardar la lista (cuota de propiedades), el registro igual se publica
   try { tcVivoGuardar_(props, d); } catch (x) { console.warn('Lista en vivo: ' + x.message); }
-  return { ruta: TC.RAIZ + '/vivo', datos: { d: d, t: e.t } };
+  var out = [{ ruta: TC.RAIZ + '/vivo', datos: { d: d, t: e.t } }], wUT = tcVivoUT_(e, utc, lista);
+  if (wUT) out.push(wUT);
+  return out;
+}
+/** v2.0.72: código de la UT/OCT de un registro (el código del proceso empieza con el de su UT/OCT: UT15-…, OCT02-…). */
+function tcUTDeRegistro_(x) { return String((x && x.id) || '').split('-')[0].toUpperCase().trim(); }
+/** v2.0.72: recorta una lista de registros a n como máximo y a un tamaño que Firestore admita. */
+function tcVivoRecortar_(lista, n, max) {
+  lista = lista.slice(0, n);
+  var d = JSON.stringify(lista);
+  while (d.length > max && lista.length > 1) { lista.pop(); d = JSON.stringify(lista); }
+  return d;
+}
+/**
+ * v2.0.72: agrega el registro a la lista de su UT/OCT (conv2027/datos/vivo/{UT}). Si la UT/OCT todavía no tiene lista, se arma con sus
+ * registros de la lista general (que ya incluye este). Si no se puede leer la lista, no se escribe (para no perder la anterior).
+ */
+function tcVivoUT_(e, utc, general) {
+  utc = String(utc || tcUTDeRegistro_(e)).toUpperCase().trim();
+  if (!utc) return null;
+  try {
+    var ruta = TC.RAIZ + '/datos/vivo/' + utc, previo = tcPedir_('get', TC_BASE + '/' + tcRuta_(ruta), undefined, 1), lista;
+    if (previo) {
+      try { lista = JSON.parse(tcCampo_(previo.fields, 'd') || '[]'); } catch (x) { lista = []; }
+      lista.unshift(e);
+    } else lista = (general || []).filter(function (x) { return x === e || tcUTDeRegistro_(x) === utc; });
+    return { ruta: ruta, datos: { d: tcVivoRecortar_(lista, TC.VIVO_UT_MAX, TC.VIVO_UT_CARACTERES), t: e.t } };
+  } catch (x) { console.warn('Lista en vivo de ' + utc + ': ' + x.message); return null; }
+}
+/** v2.0.72: crea la lista de las UT/OCT que tienen registros en la lista general y todavía no tienen la suya (sincronización de cada hora). */
+function tcSembrarVivoUT_() {
+  var lista = [], hay = {}, por = {}, out = [];
+  try { lista = JSON.parse(tcVivoLeer_(PropertiesService.getScriptProperties()) || '[]'); } catch (x) { lista = []; }
+  if (!lista.length) return out;
+  tcListar_(TC.RAIZ + '/datos/vivo', ['t']).forEach(function (d) { hay[d.id] = true; });
+  lista.forEach(function (x) { var u = tcUTDeRegistro_(x); if (u && !hay[u]) (por[u] = por[u] || []).push(x); });
+  Object.keys(por).forEach(function (u) {
+    out.push({ ruta: TC.RAIZ + '/datos/vivo/' + u, datos: { d: tcVivoRecortar_(por[u], TC.VIVO_UT_MAX, TC.VIVO_UT_CARACTERES), t: por[u][0].t } });
+  });
+  return out;
 }
 /** v2.0.46: la lista en vivo va repartida en TC_VIVO, TC_VIVO_2… (cada propiedad admite unos 9 KB). */
 function tcVivoLeer_(props) {
