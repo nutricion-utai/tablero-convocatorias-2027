@@ -11,7 +11,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
   var S = {
-    meta: null, P: new Map(), PR: new Map(), vivo: [], estado: null,
+    meta: null, P: new Map(), PR: new Map(), vivo: [], vivoG: [], vivoUT: new Map(), estado: null,
     preciosPedidos: false, preciosListos: false, listo: false,
     f: { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' },
     vista: 'res', orden: 'ut', diasAg: 14, agAgr: 'ut', abierto: null, abiertoPre: {}, recientes: new Map(), ultimoAviso: '', qPre: '',
@@ -31,8 +31,25 @@
   function setPrecios(id, doc) { if (doc) S.PR.set(id, doc); else S.PR.delete(id); programar(); }
   function preciosListos() { S.preciosListos = true; programar(); }
   /** nuevo: true cuando el aviso llega en vivo (no en la carga inicial ni al reconectar). */
-  function setVivo(lista, nuevo) {
-    S.vivo = lista || [];
+  function setVivo(lista, nuevo) { S.vivoG = lista || []; unirVivo(nuevo); }
+  /**
+   * Herramienta 2.0.72: últimos registros de cada UT/OCT (documentos conv2027/datos/vivo/{UT}); cambios: [[código, lista o null]…].
+   * La pestaña Actividad y el aviso usan la unión de estas listas y la general (últimos de todas las UT/OCT), sin repetir registros.
+   */
+  function setVivoUT(cambios, nuevo) {
+    (cambios || []).forEach(function (c) { if (c[1]) S.vivoUT.set(c[0], c[1]); else S.vivoUT.delete(c[0]); });
+    unirVivo(nuevo);
+  }
+  function unirVivo(nuevo) {
+    var vistos = new Set(), lista = [];
+    [S.vivoG].concat(Array.from(S.vivoUT.values())).forEach(function (l) {
+      (l || []).forEach(function (v) {
+        if (!v || !v.t) return;
+        var k = [v.id, v.t, v.a, v.u].join('|');
+        if (!vistos.has(k)) { vistos.add(k); lista.push(v); }
+      });
+    });
+    S.vivo = lista.sort(function (a, b) { return a.t < b.t ? 1 : a.t > b.t ? -1 : 0; });
     var u = S.vivo[0];
     if (u && nuevo && S.listo && u.t > S.ultimoAviso) aviso('<b>' + esc(u.ut) + ' · ' + esc(u.z) + '</b>: ' + esc(u.a) + (u.u ? ' <span class="muted">(' + esc(u.u) + ')</span>' : ''));
     if (u && u.t > S.ultimoAviso) S.ultimoAviso = u.t;
@@ -401,13 +418,47 @@
           (g.usuarios.length > 1 && v.u ? '<div class="muted">' + esc(v.u) + '</div>' : '') + detalleRegistro(v, q.c) + '</div></li>';
       }).join('') + '</ul></details>';
   }
+  var VIVO_UT = 20;   // registros que conserva cada UT/OCT (TC.VIVO_UT_MAX de la herramienta 2.0.72)
+  /** Modalidad (código) de un registro: los registros de procesos eliminados pueden traer el nombre de la modalidad. */
+  function modRegistro(m) {
+    if (L.MODALIDAD[m]) return m;
+    var s = L.norm(m);
+    return /agricultura/.test(s) ? 'AF' : /excepcional/.test(s) ? 'EXC' : /comite|\bcg\b/.test(s) ? 'CP_CG' : 'CP_ZONA';
+  }
+  /** UT/OCT de la lista de meta por su nombre (o código), para los registros de procesos que ya no están en el tablero. */
+  function utDeRegistro(ut) {
+    var k = L.norm(ut);
+    return (S.meta ? S.meta.uts : []).find(function (u) { return u.c === ut || L.norm(u.n) === k; }) || null;
+  }
+  /**
+   * Registros de actividad que pasan los filtros del tablero (sectorista, UT/OCT, modalidad, búsqueda y, si están puestos, estado, paso
+   * o acto de hoy): los de un proceso que está en el tablero, con el mismo filtro de las demás pestañas; los de un proceso que ya no está
+   * (eliminado o pasado a prueba), con los datos del propio registro, y no aparecen si hay un filtro de estado, paso o acto.
+   */
+  function vivoFiltrado(arr) {
+    var f = S.f, extra = f.est || f.paso || f.acto;
+    if (!f.ut && !f.sect && !f.mod && !f.q && !extra) return S.vivo;
+    var ids = new Set(filtrar(arr).map(function (p) { return p.id; })), q = L.norm(f.q);
+    return S.vivo.filter(function (v) {
+      if (S.P.has(v.id)) return ids.has(v.id);
+      if (extra) return false;
+      var u = utDeRegistro(v.ut), m = modRegistro(v.m);
+      if (f.ut && (!u || u.c !== f.ut)) return false;
+      if (f.sect && (!u || u.s !== f.sect)) return false;
+      if (f.mod && !(f.mod === 'CP' ? m !== 'AF' : m === f.mod)) return false;
+      if (q && L.norm([v.ut, v.z, v.c, v.u, v.id].join(' ')).indexOf(q) < 0) return false;
+      return true;
+    });
+  }
   /** Últimos registros por UT/OCT y, dentro, por zona, paquete y paso (lo que cambió cada guardado). Se recuerda qué se plegó o desplegó. */
-  function vistaActividad() {
-    var e = S.estado;
-    var h = '<div class="card"><div class="cab"><h2>Últimos registros en la herramienta</h2><span class="nota">Por UT/OCT, zona, paquete y paso: haga clic en una fila para ver cada guardado y lo que cambió. Cada vez que una especialista guarda un proceso, aparece aquí y el tablero se actualiza.' +
-      (e && e.sinc ? ' Revisión completa de todos los procesos: ' + esc(L.fechaHora(e.sinc)) + '.' : '') + '</span></div>';
+  function vistaActividad(arr) {
+    var e = S.estado, vivo = vivoFiltrado(arr), filtrado = vivo !== S.vivo;
+    var h = '<div class="card"><div class="cab"><h2>Últimos registros en la herramienta</h2><span class="nota">Por UT/OCT, zona, paquete y paso: haga clic en una fila para ver cada guardado y lo que cambió. Cada vez que una especialista guarda un proceso, aparece aquí y el tablero se actualiza. Se conservan los ' + VIVO_UT + ' registros más recientes de cada UT/OCT.' +
+      (e && e.sinc ? ' Revisión completa de todos los procesos: ' + esc(L.fechaHora(e.sinc)) + '.' : '') +
+      (filtrado ? ' Con el filtro (' + esc(filtroActivoTxt()) + '): ' + num(vivo.length) + ' registro' + (vivo.length === 1 ? '' : 's') + '.' : '') + '</span></div>';
     if (!S.vivo.length) return h + vacio('Todavía no hay registros desde que se activó el tablero.') + '</div>';
-    var hoy = L.hoyLima(), uts = L.agruparVivo(S.vivo, function (id) { return S.P.get(id); });
+    if (!vivo.length) return h + vacio('Ningún registro guardado corresponde al filtro (' + esc(filtroActivoTxt()) + ').') + '</div>';
+    var hoy = L.hoyLima(), uts = L.agruparVivo(vivo, function (id) { return S.P.get(id); });
     return h + uts.map(function (u) {
       return '<details class="act-ut" data-actut="' + esc(u.ut) + '"' + (S.actCerradas.has(u.ut) ? '' : ' open') + '><summary><span class="act-utn">' + esc(u.ut) + '</span>' +
         '<span class="muted">' + num(u.zonas.length) + ' zona' + (u.zonas.length === 1 ? '' : 's') + ' · ' + num(u.n) + ' registro' + (u.n === 1 ? '' : 's') + ' · último ' + esc(L.haceCuanto(u.t)) + '</span></summary>' +
@@ -490,7 +541,7 @@
   function pintar() {
     if (!S.listo || !S.meta) return;
     var arr = todos();
-    var html = S.vista === 'res' ? vistaResumen(arr) : S.vista === 'pro' ? vistaProcesos(arr) : S.vista === 'cro' ? vistaCronograma(arr) : S.vista === 'pre' ? vistaPrecios(arr) : vistaActividad();
+    var html = S.vista === 'res' ? vistaResumen(arr) : S.vista === 'pro' ? vistaProcesos(arr) : S.vista === 'cro' ? vistaCronograma(arr) : S.vista === 'pre' ? vistaPrecios(arr) : vistaActividad(arr);
     var cont = $(VISTAS[S.vista][0]), foco = document.activeElement && document.activeElement.id;
     cont.innerHTML = html;
     var o = $('#orden'); if (o) o.value = S.orden;
@@ -597,5 +648,5 @@
     opcionesFiltros();
   }
 
-  window.Tablero = { iniciar: iniciar, setMeta: setMeta, setProceso: setProceso, setPrecios: setPrecios, preciosListos: preciosListos, setVivo: setVivo, setEstado: setEstado, listo: listo, conexion: conexion, abrir: abrir };
+  window.Tablero = { iniciar: iniciar, setMeta: setMeta, setProceso: setProceso, setPrecios: setPrecios, preciosListos: preciosListos, setVivo: setVivo, setVivoUT: setVivoUT, setEstado: setEstado, listo: listo, conexion: conexion, abrir: abrir };
 })();

@@ -44,6 +44,12 @@ function escuchar() {
   }, errorLectura));
   let vivoIni = true;
   subs.push(onSnapshot(doc(db, RAIZ, "vivo"), sn => { ultimoVivo = sn.exists() ? (leer(sn) || []) : []; T.setVivo(ultimoVivo, !vivoIni); vivoIni = false; }, () => {}));
+  // herramienta 2.0.72: últimos registros de cada UT/OCT (la pestaña Actividad los une con la lista general)
+  let vivoUTIni = true;
+  subs.push(onSnapshot(collection(db, RAIZ, "datos", "vivo"), qs => {
+    if (T.setVivoUT) T.setVivoUT(qs.docChanges().map(ch => [ch.doc.id, ch.type === "removed" ? null : (leer(ch.doc) || [])]), !vivoUTIni);
+    vivoUTIni = false;
+  }, () => {}));
   subs.push(onSnapshot(doc(db, RAIZ, "estado"), sn => T.setEstado(sn.exists() ? leer(sn) : null), () => {}));
 }
 let ultimoVivo = [];
