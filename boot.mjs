@@ -51,6 +51,8 @@ function escuchar() {
     vivoUTIni = false;
   }, () => {}));
   subs.push(onSnapshot(doc(db, RAIZ, "estado"), sn => T.setEstado(sn.exists() ? leer(sn) : null), () => {}));
+  // herramienta 2.0.83: situación del reporte semestral de la Ley N° 31071 de cada UT/OCT
+  subs.push(onSnapshot(doc(db, RAIZ, "r31071"), sn => { if (T.setR31) T.setR31(sn.exists() ? leer(sn) : null); }, () => { if (T.setR31) T.setR31(null); }));
 }
 let ultimoVivo = [];
 

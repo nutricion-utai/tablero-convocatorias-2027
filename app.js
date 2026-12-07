@@ -1,6 +1,6 @@
 /*
  * Tablero de convocatorias de alimentos 2027 (PNCM): pantalla.
- * Recibe los datos de boot.mjs (Firestore) y dibuja las cinco pestañas. No conoce Firebase.
+ * Recibe los datos de boot.mjs (Firestore) y dibuja las seis pestañas. No conoce Firebase.
  */
 (function () {
   'use strict';
@@ -15,10 +15,11 @@
     preciosPedidos: false, preciosListos: false, listo: false,
     f: { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' },
     vista: 'res', orden: 'ut', diasAg: 14, agAgr: 'ut', abierto: null, abiertoPre: {}, recientes: new Map(), ultimoAviso: '', qPre: '',
-    actCerradas: new Set(), actAbiertos: new Set()
+    actCerradas: new Set(), actAbiertos: new Set(),
+    r31: null, r31Listo: false, sit31: ''   // herramienta 2.0.83: reporte semestral de la Ley N° 31071
   };
   var H = {};      // acciones que entrega boot.mjs: pedirPrecios(), salir()
-  var VISTAS = { res: ['#vRes', 'resumen'], pro: ['#vPro', 'procesos'], cro: ['#vCro', 'cronograma'], pre: ['#vPre', 'resultados'], act: ['#vAct', 'actividad'] };
+  var VISTAS = { res: ['#vRes', 'resumen'], pro: ['#vPro', 'procesos'], cro: ['#vCro', 'cronograma'], pre: ['#vPre', 'resultados'], r31: ['#vR31', 'reporte-ley-31071'], act: ['#vAct', 'actividad'] };
   var NOMBRE_EST = { curso: 'en curso', alerta: 'con alerta de agricultura familiar', alta: 'con convocatoria pública iniciada sin AF culminada' };
 
   // ==================================================================== datos que llegan
@@ -56,6 +57,7 @@
     pintarVivo(); if (S.vista === 'act') programar();
   }
   function setEstado(e) { S.estado = e; if (S.vista === 'act') programar(); }
+  function setR31(d) { S.r31 = d; S.r31Listo = true; if (S.vista === 'r31') programar(); }
   function listo() { S.listo = true; $('#cargando').hidden = true; programar(); }
   function conexion(txt, nivel) { var e = $('#vivo'); if (!e) return; e.className = 'vivo ' + (nivel || ''); e.innerHTML = '<span class="pv"></span><span>' + txt + '</span>'; }
 
@@ -475,6 +477,63 @@
     }).join('') + '</div>';
   }
 
+  // ==================================================================== REPORTE LEY 31071 (herramienta 2.0.83)
+  var SIT31 = {
+    gen: { t: 'Word generado', k: 'con el Word generado', c: 'ok', d: 'Generó el Word del reporte en la herramienta con sus respuestas guardadas' },
+    regen: { t: 'Generar de nuevo', k: 'deben generar de nuevo el Word', c: 'warn', d: 'Guardó respuestas después del último Word: ese Word no las incluye' },
+    resp: { t: 'Respuestas guardadas, sin Word', k: 'con respuestas guardadas, sin Word', c: 'info', d: 'Respondió el formulario y aún no genera el Word' },
+    listo: { t: 'Puede generarlo, sin respuestas', k: 'pueden generarlo, sin respuestas', c: 'gris', d: 'Cumple la condición para emitir y aún no guarda respuestas' },
+    pend: { t: 'Invitaciones AF por culminar', k: 'con invitaciones AF por culminar', c: 'gris', d: 'Tiene invitaciones directas a la agricultura familiar del semestre que aún no están adjudicadas ni desiertas' }
+  };
+  var ORDEN31 = ['gen', 'regen', 'resp', 'listo', 'pend'];
+  /** Situación del reporte de una UT/OCT: horas del último guardado (r) y del último Word (w), invitaciones AF por culminar (pend). */
+  function sitR31(x) {
+    if (x.w && x.r && x.r > x.w) return 'regen';
+    if (x.w) return 'gen';
+    if (x.pend && x.pend.length) return 'pend';
+    return x.r ? 'resp' : 'listo';
+  }
+  function vistaR31() {
+    var r = S.r31;
+    if (!r) return '<div class="card"><h2>Reporte semestral de la Ley N° 31071</h2>' + vacio(S.r31Listo ? 'La herramienta aún no publica la situación del reporte. Aparecerá en la próxima revisión completa (cada hora) o cuando una UT/OCT guarde o genere su reporte.' : 'Cargando la situación del reporte…') + '</div>';
+    var hoy = L.hoyLima(), f = S.f, q = L.norm(f.q);
+    var base = (S.meta ? S.meta.uts : []).filter(function (u) { return (!f.ut || u.c === f.ut) && (!f.sect || u.s === f.sect) && (!q || L.norm(u.n + ' ' + u.c).indexOf(q) >= 0); })
+      .map(function (u) { var x = (r.uts || {})[u.c] || { af: 0, pend: [], r: '', w: '' }; return { u: u, x: x, s: sitR31(x) }; });
+    var cnt = {}; ORDEN31.forEach(function (k) { cnt[k] = 0; }); base.forEach(function (y) { cnt[y.s]++; });
+    var sel = S.sit31 ? base.filter(function (y) { return y.s === S.sit31; }) : base;
+    var ambito = f.ut ? utNombre(f.ut) : f.sect ? 'UT/OCT de ' + f.sect : 'todas las UT/OCT';
+    if (q) ambito += ' · búsqueda “' + f.q + '”';
+    var dias = r.plazo ? L.diasEntre(hoy, r.plazo) : null;
+    var plazoTxt = !r.plazo ? '' : L.fecha(r.plazo) + (dias > 1 ? ' (faltan ' + num(dias) + ' días)' : dias === 1 ? ' (falta 1 día)' : dias === 0 ? ' (vence hoy)' : ' (venció hace ' + num(-dias) + (dias === -1 ? ' día)' : ' días)'));
+    var h = '<div class="card"><div class="cab"><h2>Reporte semestral de la Ley N° 31071 · ' + esc(r.semTxt || r.sem || '') + '</h2><span class="nota">' + esc(ambito) + '</span></div>' +
+      '<p class="nota">Reporte de las acciones para implementar la Ley N° 31071, Ley de Compras Estatales de Alimentos de Origen en la Agricultura Familiar, que cada UT/OCT genera en la herramienta de convocatorias como un reporte consolidado. ' +
+      (r.mm ? 'Lo requirió el Memorando Múltiple N° ' + esc(r.mm) + (r.mmF ? ', del ' + L.fecha(r.mmF) : '') + '. ' : '') +
+      (plazoTxt ? 'Plazo de remisión a la UTAI: <b>' + esc(plazoTxt) + '</b>. ' : '') +
+      'Se emite cuando todas las invitaciones directas a la agricultura familiar del semestre están culminadas (adjudicadas o desiertas). El tablero muestra lo registrado en la herramienta: la remisión a la UTAI por el SGD no se registra aquí.</p>' +
+      (r.hab === false ? '<p class="nota"><span class="tag warn">Generación no habilitada</span> La UTAI aún no habilita la generación del Word por las UT/OCT.</p>' : '') + '</div>';
+    h += '<div class="kpis">' + kpi(num(base.length), 'UT/OCT', 'data-sit=""', S.sit31 ? '' : ' activo') +
+      ORDEN31.map(function (k) { return kpi(num(cnt[k]), SIT31[k].k, 'data-sit="' + k + '"', S.sit31 === k ? ' activo' : ''); }).join('') + '</div>';
+    h += '<div class="card"><div class="cab"><h2>Situación por UT/OCT</h2><span class="nota">' + (S.sit31 ? esc(SIT31[S.sit31].t) + ' · ' : '') + num(sel.length) + ' UT/OCT</span></div>';
+    if (!sel.length) return h + vacio('Ninguna UT/OCT de ' + esc(ambito) + ' está en esta situación.') + '</div>';
+    h += '<div class="scroll"><table class="tb"><thead><tr><th>UT/OCT</th><th>Sectorista</th><th>Situación</th><th class="n" title="Invitaciones directas a la agricultura familiar del semestre">Invitaciones AF</th><th>Por culminar</th><th>Respuestas guardadas</th><th>Word generado</th></tr></thead><tbody>' +
+      sel.map(function (y) {
+        var x = y.x, st = SIT31[y.s];
+        // por estado: «ZONA I/APU, ZONA II/APU y ZONA III/APU (en elaboración)»
+        var grupos = [], porEst = {};
+        (x.pend || []).forEach(function (p) { var e = String(p[2] || '').toLowerCase(); if (!porEst[e]) { porEst[e] = []; grupos.push(e); } porEst[e].push(p); });
+        var listaY = function (a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1]; };
+        var pend = grupos.length ? grupos.map(function (e) {
+          return listaY(porEst[e].map(function (p) { return S.P.has(p[0]) ? '<button class="lnk" data-abrir="' + esc(p[0]) + '">' + esc(p[1]) + '</button>' : esc(p[1]); })) + ' <span class="muted">(' + esc(e) + ')</span>';
+        }).join('; ') : '<span class="muted">' + (x.af ? 'Ninguna' : 'Sin invitaciones AF registradas') + '</span>';
+        return '<tr><td><button class="lnk" data-ut="' + esc(y.u.c) + '">' + esc(y.u.n) + '</button></td><td>' + esc(y.u.s) + '</td>' +
+          '<td><span class="tag ' + st.c + '" data-tip="' + et(st.d) + '">' + esc(st.t) + '</span></td><td class="n">' + num(x.af || 0) + '</td><td class="sm">' + pend + '</td>' +
+          '<td class="sm">' + (x.r ? esc(L.fechaHora(x.r)) : '<span class="muted">Sin respuestas</span>') + '</td>' +
+          '<td class="sm">' + (x.w ? esc(L.fechaHora(x.w)) : '<span class="muted">No generado</span>') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
+    return h;
+  }
+
   // ==================================================================== DETALLE DE UN PROCESO
   function abrir(id) { S.abierto = id; pintarModal(); var m = $('#modal'); m.hidden = false; document.body.classList.add('con-modal'); setTimeout(function () { var c = $('#modal .cerrar'); if (c) c.focus(); }, 0); if (!S.preciosPedidos && H.pedirPrecios) { S.preciosPedidos = true; H.pedirPrecios(); } }
   function cerrar() { S.abierto = null; $('#modal').hidden = true; document.body.classList.remove('con-modal'); }
@@ -541,7 +600,7 @@
   function pintar() {
     if (!S.listo || !S.meta) return;
     var arr = todos();
-    var html = S.vista === 'res' ? vistaResumen(arr) : S.vista === 'pro' ? vistaProcesos(arr) : S.vista === 'cro' ? vistaCronograma(arr) : S.vista === 'pre' ? vistaPrecios(arr) : vistaActividad(arr);
+    var html = S.vista === 'res' ? vistaResumen(arr) : S.vista === 'pro' ? vistaProcesos(arr) : S.vista === 'cro' ? vistaCronograma(arr) : S.vista === 'pre' ? vistaPrecios(arr) : S.vista === 'r31' ? vistaR31() : vistaActividad(arr);
     var cont = $(VISTAS[S.vista][0]), foco = document.activeElement && document.activeElement.id;
     cont.innerHTML = html;
     var o = $('#orden'); if (o) o.value = S.orden;
@@ -601,7 +660,7 @@
     $('#fSect').onchange = function () { S.f.sect = this.value; opcionesFiltros(); guardarFiltros(); programar(); };
     $('#fMod').onchange = function () { S.f.mod = this.value; guardarFiltros(); programar(); };
     var tq = 0; $('#fQ').oninput = function () { var v = this.value; clearTimeout(tq); tq = setTimeout(function () { S.f.q = v.trim(); guardarFiltros(); programar(); }, 200); };
-    $('#limpiar').onclick = function () { S.f = { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' }; opcionesFiltros(); guardarFiltros(); programar(); };
+    $('#limpiar').onclick = function () { S.f = { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' }; S.sit31 = ''; opcionesFiltros(); guardarFiltros(); programar(); };
     $('#btnSalir').onclick = function () { if (H.salir) H.salir(); };
     // delegación de clics
     // últimos registros: se recuerda qué UT/OCT plegó el usuario (el evento toggle no burbujea: se escucha en captura)
@@ -611,12 +670,13 @@
       if (d.matches('details[data-actg]')) { if (d.open) S.actAbiertos.add(d.getAttribute('data-actg')); else S.actAbiertos.delete(d.getAttribute('data-actg')); }
     }, true);
     document.addEventListener('click', function (ev) {
-      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-agagr],[data-utag],#csv,.cerrar,#modal');
+      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-agagr],[data-utag],[data-sit],#csv,.cerrar,#modal');
       if (!t) return;
       if (t.id === 'modal') { if (ev.target === t) cerrar(); return; }
       if (t.classList.contains('cerrar')) { cerrar(); return; }
       if (t.id === 'csv') { descargarCSV(); return; }
       if (t.hasAttribute('data-abrir')) { abrir(t.getAttribute('data-abrir')); return; }
+      if (t.hasAttribute('data-sit')) { var sv = t.getAttribute('data-sit'); S.sit31 = S.sit31 === sv ? '' : sv; programar(); return; }
       if (t.hasAttribute('data-utag')) { var cu = t.getAttribute('data-utag'); S.f.ut = S.f.ut === cu ? '' : cu; opcionesFiltros(); guardarFiltros(); programar(); window.scrollTo({ top: 0 }); return; }
       if (t.hasAttribute('data-agagr')) { S.agAgr = t.getAttribute('data-agagr') === 'acto' ? 'acto' : 'ut'; try { localStorage.setItem('conv2027_agagr', S.agAgr); } catch (e) { } programar(); return; }
       if (t.hasAttribute('data-quitar')) { S.f[t.getAttribute('data-quitar')] = ''; guardarFiltros(); programar(); return; }
@@ -648,5 +708,5 @@
     opcionesFiltros();
   }
 
-  window.Tablero = { iniciar: iniciar, setMeta: setMeta, setProceso: setProceso, setPrecios: setPrecios, preciosListos: preciosListos, setVivo: setVivo, setVivoUT: setVivoUT, setEstado: setEstado, listo: listo, conexion: conexion, abrir: abrir };
+  window.Tablero = { iniciar: iniciar, setMeta: setMeta, setProceso: setProceso, setPrecios: setPrecios, preciosListos: preciosListos, setVivo: setVivo, setVivoUT: setVivoUT, setEstado: setEstado, setR31: setR31, listo: listo, conexion: conexion, abrir: abrir };
 })();

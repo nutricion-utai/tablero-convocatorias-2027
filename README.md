@@ -12,6 +12,7 @@ Los datos solo cargan con la clave de acceso que entrega la UTAI. El código de 
 - **Procesos**: lista con estado a la fecha, avance de los 12 pasos del numeral 7 de la Directiva, acto del cronograma, ámbito y resultado. Se descarga en CSV. Cada fila abre el detalle del proceso (pasos, cronograma, postores, resultados y precios).
 - **Cronograma**: agenda de los próximos 7, 14 o 30 días y diagrama de los cronogramas (Anexo 3) con la fecha de hoy.
 - **Resultados y precios**: paquetes adjudicados y desiertos, proporción de alimentos adjudicados por invitación directa AF por UT/OCT, precios adjudicados por alimento (mínimo, mediana y máximo) y resultados por paquete.
+- **Reporte Ley 31071**: situación del reporte semestral de la Ley N° 31071, Ley de Compras Estatales de Alimentos de Origen en la Agricultura Familiar, de cada UT/OCT en el semestre vigente: memorando que lo requiere y plazo, invitaciones AF del semestre y las que falta culminar (condición para emitir), último guardado de las respuestas y último Word generado. No muestra las respuestas ni quién las registró (desde la herramienta 2.0.83).
 - **Actividad**: últimos registros hechos en la herramienta (los 20 más recientes de cada UT/OCT), con los mismos filtros de las demás pestañas.
 
 Los filtros (sectorista, UT/OCT, modalidad y búsqueda) se aplican a todas las pestañas y se recuerdan en el navegador.
@@ -34,6 +35,7 @@ Los filtros (sectorista, UT/OCT, modalidad y búsqueda) se aplican a todas las p
 | `conv2027/vivo` | últimos 60 registros de todas las UT/OCT (aviso en vivo) |
 | `conv2027/datos/vivo/{UT}` | últimos 20 registros de cada UT/OCT (pestaña Actividad; desde la herramienta 2.0.72) |
 | `conv2027/estado` | hora de la última revisión completa |
+| `conv2027/r31071` | situación del reporte semestral de la Ley N° 31071 de cada UT/OCT (desde la herramienta 2.0.83) |
 | `conv2027/datos/procesos/{id}` | un documento por proceso real |
 | `conv2027/datos/precios/{id}` | precios adjudicados del proceso |
 
