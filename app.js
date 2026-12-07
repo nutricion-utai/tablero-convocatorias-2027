@@ -16,7 +16,7 @@
     f: { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' },
     vista: 'res', orden: 'ut', diasAg: 14, agAgr: 'ut', abierto: null, abiertoPre: {}, recientes: new Map(), ultimoAviso: '', qPre: '',
     actCerradas: new Set(), actAbiertos: new Set(),
-    r31: null, r31Listo: false, sit31: ''   // herramienta 2.0.83: reporte semestral de la Ley N° 31071
+    r31: null, r31Listo: false, f31: {}   // herramienta 2.0.83: reporte semestral de la Ley N° 31071; f31: filtros por encabezado de su tabla
   };
   var H = {};      // acciones que entrega boot.mjs: pedirPrecios(), salir()
   var VISTAS = { res: ['#vRes', 'resumen'], pro: ['#vPro', 'procesos'], cro: ['#vCro', 'cronograma'], pre: ['#vPre', 'resultados'], r31: ['#vR31', 'reporte-ley-31071'], act: ['#vAct', 'actividad'] };
@@ -493,14 +493,130 @@
     if (x.pend && x.pend.length) return 'pend';
     return x.r ? 'resp' : 'listo';
   }
+
+  // ---- filtros por encabezado de la tabla del reporte, como en una hoja de cálculo
+  var ICO_F31 = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2 3h12l-4.6 5.4V13l-2.8 1.4V8.4z" fill="currentColor"/></svg>';
+  function listaY31(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1]; }
+  var COL31 = [
+    { k: 'ut', t: 'UT/OCT', o: 'filas', v: function (y) { return [y.u.n]; } },
+    { k: 'sect', t: 'Sectorista', v: function (y) { return [y.u.s || 'Sin sectorista']; } },
+    { k: 'sit', t: 'Situación', o: ORDEN31, v: function (y) { return [y.s]; }, txt: function (v) { return SIT31[v] ? SIT31[v].t : v; } },
+    { k: 'af', t: 'Invitaciones AF', n: true, o: 'num', tip: 'Invitaciones directas a la agricultura familiar del semestre', v: function (y) { return [String(y.x.af || 0)]; } },
+    { k: 'pend', t: 'Por culminar', v: function (y) {
+      var p = y.x.pend || [], e = [];
+      if (!p.length) return [y.x.af ? 'Ninguna' : 'Sin invitaciones AF registradas'];
+      p.forEach(function (q) { var s = 'Invitaciones ' + String(q[2] || 'sin estado').toLowerCase(); if (e.indexOf(s) < 0) e.push(s); });
+      return e;
+    } },
+    { k: 'r', t: 'Respuestas guardadas', o: 'fecha', v: function (y) { return [y.x.r ? L.fecha(y.x.r.slice(0, 10)) : 'Sin respuestas']; } },
+    { k: 'w', t: 'Word generado', o: 'fecha', v: function (y) { return [y.x.w ? L.fecha(y.x.w.slice(0, 10)) : 'No generado']; } }
+  ];
+  function col31(k) { return COL31.filter(function (c) { return c.k === k; })[0]; }
+  /** ¿La fila pasa los filtros por encabezado? Sin contar el de la columna «excepto». Una fila pasa si alguno de sus valores está marcado. */
+  function pasaF31(y, excepto) {
+    return COL31.every(function (c) { var sel = S.f31[c.k]; return !sel || c.k === excepto || c.v(y).some(function (v) { return sel.indexOf(v) >= 0; }); });
+  }
+  function ordenValores31(c, vals) {
+    if (c.o === 'filas') return vals;
+    var a = vals.slice();
+    if (Array.isArray(c.o)) return a.sort(function (x, y) { return c.o.indexOf(x) - c.o.indexOf(y); });
+    if (c.o === 'num') return a.sort(function (x, y) { return Number(x) - Number(y); });
+    if (c.o === 'fecha') {   // primero «Sin respuestas» / «No generado», luego las fechas de la más antigua a la más reciente
+      var cl = function (v) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v); return m ? m[3] + m[2] + m[1] : ''; };
+      return a.sort(function (x, y) { var p = cl(x), q = cl(y); return p === q ? 0 : !p ? -1 : !q ? 1 : p < q ? -1 : 1; });
+    }
+    return a.sort(function (x, y) { return x.localeCompare(y, 'es'); });
+  }
+  function th31(c) {
+    var act = !!S.f31[c.k], et31 = 'Filtrar por ' + c.t.toLowerCase();
+    return '<th' + (c.n ? ' class="n"' : '') + (c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="thc">' + esc(c.t) +
+      '<button type="button" class="thf' + (act ? ' act' : '') + '" data-f31="' + c.k + '" aria-haspopup="dialog" aria-expanded="' + (abierto31() === c.k ? 'true' : 'false') + '" aria-label="' + esc(et31 + (act ? ' (filtro activo)' : '')) + '" title="' + esc(et31) + '">' + ICO_F31 + '</button></span></th>';
+  }
+  function abierto31() { var p = document.getElementById('f31pop'); return p ? p.getAttribute('data-col') : ''; }
+  function cerrarF31(volver) {
+    var p = document.getElementById('f31pop'); if (!p) return;
+    var k = p.getAttribute('data-col'); p.remove();
+    document.removeEventListener('mousedown', fueraF31, true); window.removeEventListener('scroll', scrollF31, true); window.removeEventListener('resize', posF31);
+    var b = document.querySelector('[data-f31="' + k + '"]'); if (b) { b.setAttribute('aria-expanded', 'false'); if (volver) b.focus(); }
+    if (volver) S._foco31 = k;   // si la tabla se vuelve a dibujar, el foco regresa al embudo nuevo
+  }
+  /** Coloca la lista debajo de su embudo (o encima, si no cabe) sin salirse de la pantalla; si el embudo ya no se ve, la cierra. */
+  function posF31() {
+    var p = document.getElementById('f31pop'); if (!p) return;
+    var b = document.querySelector('[data-f31="' + p.getAttribute('data-col') + '"]');
+    if (!b || !b.offsetParent) { cerrarF31(); return; }
+    var r = b.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+    var top = r.bottom + 4; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+    p.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px'; p.style.top = top + 'px';
+  }
+  function fueraF31(ev) { var p = document.getElementById('f31pop'); if (p && !p.contains(ev.target) && !(ev.target.closest && ev.target.closest('[data-f31]'))) cerrarF31(); }
+  function scrollF31(ev) { var p = document.getElementById('f31pop'); if (p && !(ev.target.nodeType === 1 && p.contains(ev.target))) posF31(); }
+  /** Abre (o cierra, si ya está abierta) la lista de valores de una columna para marcar los que se muestran. */
+  function abrirF31(k, btn) {
+    var abierto = document.getElementById('f31pop');
+    if (abierto && abierto.getAttribute('data-col') === k) { cerrarF31(true); return; }
+    cerrarF31();
+    var c = col31(k); if (!c) return;
+    var filas = (S._base31 || []).filter(function (y) { return pasaF31(y, k); }), cuenta = {}, vals = [];
+    filas.forEach(function (y) { c.v(y).forEach(function (v) { if (!(v in cuenta)) { cuenta[v] = 0; vals.push(v); } cuenta[v]++; }); });
+    (S.f31[k] || []).forEach(function (v) { if (!(v in cuenta)) { cuenta[v] = 0; vals.push(v); } });
+    vals = ordenValores31(c, vals);
+    var sel = S.f31[k] || null, txt = c.txt || function (v) { return v; };
+    var p = document.createElement('div');
+    p.id = 'f31pop'; p.className = 'f31pop'; p.setAttribute('role', 'dialog'); p.setAttribute('data-col', k); p.setAttribute('aria-label', 'Filtrar por ' + c.t.toLowerCase());
+    p.innerHTML = '<div class="f31cab">Filtrar por ' + esc(c.t.toLowerCase()) + '</div>' +
+      (vals.length > 8 ? '<input type="search" class="f31q" placeholder="Buscar" aria-label="Buscar entre los valores">' : '') +
+      '<label class="f31op f31todo"><input type="checkbox" data-todo> <span>Seleccionar todo</span></label>' +
+      '<div class="f31lista">' + vals.map(function (v) {
+        return '<label class="f31op" data-txt="' + esc(L.norm(txt(v))) + '"><input type="checkbox" value="' + esc(v) + '"' + (!sel || sel.indexOf(v) >= 0 ? ' checked' : '') + '> <span>' + esc(txt(v)) + '</span><span class="muted tn">' + num(cuenta[v]) + '</span></label>';
+      }).join('') + '</div>' +
+      '<div class="f31pie"><button type="button" class="f31b" data-quitar31' + (sel ? '' : ' disabled') + '>Quitar filtro</button><button type="button" class="btn" data-aplicar31>Aplicar</button></div>';
+    document.body.appendChild(p);
+    var cajas = function () { return Array.prototype.slice.call(p.querySelectorAll('.f31lista input')); };
+    var visibles = function () { return cajas().filter(function (i) { return !i.closest('label').hidden; }); };
+    var todo = p.querySelector('[data-todo]'), aplicar = p.querySelector('[data-aplicar31]'), qq = p.querySelector('.f31q');
+    var estado = function () {
+      var v = visibles(), n = v.filter(function (i) { return i.checked; }).length;
+      todo.checked = v.length > 0 && n === v.length; todo.indeterminate = n > 0 && n < v.length;
+      aplicar.disabled = !cajas().some(function (i) { return i.checked; });
+    };
+    p.addEventListener('change', function (ev) { if (ev.target === todo) visibles().forEach(function (i) { i.checked = todo.checked; }); estado(); });
+    if (qq) qq.addEventListener('input', function () { var q = L.norm(qq.value); cajas().forEach(function (i) { var l = i.closest('label'); l.hidden = !!q && l.getAttribute('data-txt').indexOf(q) < 0; }); estado(); });
+    p.addEventListener('click', function (ev) {
+      if (ev.target.closest('[data-quitar31]')) { delete S.f31[k]; cerrarF31(true); programar(); return; }
+      if (ev.target.closest('[data-aplicar31]')) {
+        var marc = cajas().filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+        if (!marc.length) return;
+        if (marc.length === vals.length) delete S.f31[k]; else S.f31[k] = marc;
+        cerrarF31(true); programar();
+      }
+    });
+    p.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { ev.stopPropagation(); cerrarF31(true); }
+      else if (ev.key === 'Enter' && ev.target.matches('input')) { ev.preventDefault(); aplicar.click(); }
+    });
+    posF31();
+    btn.setAttribute('aria-expanded', 'true');
+    estado();
+    // en el celular no se enfoca la búsqueda, para no abrir el teclado
+    var fino = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+    ((fino && qq) || p.querySelector('.f31lista input') || todo).focus({ preventScroll: true });
+    document.addEventListener('mousedown', fueraF31, true); window.addEventListener('scroll', scrollF31, true); window.addEventListener('resize', posF31);
+  }
+
   function vistaR31() {
     var r = S.r31;
     if (!r) return '<div class="card"><h2>Reporte semestral de la Ley N° 31071</h2>' + vacio(S.r31Listo ? 'La herramienta aún no publica la situación del reporte. Aparecerá en la próxima revisión completa (cada hora) o cuando una UT/OCT guarde o genere su reporte.' : 'Cargando la situación del reporte…') + '</div>';
     var hoy = L.hoyLima(), f = S.f, q = L.norm(f.q);
     var base = (S.meta ? S.meta.uts : []).filter(function (u) { return (!f.ut || u.c === f.ut) && (!f.sect || u.s === f.sect) && (!q || L.norm(u.n + ' ' + u.c).indexOf(q) >= 0); })
       .map(function (u) { var x = (r.uts || {})[u.c] || { af: 0, pend: [], r: '', w: '' }; return { u: u, x: x, s: sitR31(x) }; });
-    var cnt = {}; ORDEN31.forEach(function (k) { cnt[k] = 0; }); base.forEach(function (y) { cnt[y.s]++; });
-    var sel = S.sit31 ? base.filter(function (y) { return y.s === S.sit31; }) : base;
+    S._base31 = base;
+    // las cifras respetan los filtros por encabezado, salvo el de situación (que es el que marcan)
+    var baseSit = base.filter(function (y) { return pasaF31(y, 'sit'); });
+    var cnt = {}; ORDEN31.forEach(function (k) { cnt[k] = 0; }); baseSit.forEach(function (y) { cnt[y.s]++; });
+    var sel = base.filter(function (y) { return pasaF31(y); });
+    var sitSel = S.f31.sit && S.f31.sit.length === 1 ? S.f31.sit[0] : '';
+    var activos = COL31.filter(function (c) { return S.f31[c.k]; }).map(function (c) { return c.t.toLowerCase(); });
     var ambito = f.ut ? utNombre(f.ut) : f.sect ? 'UT/OCT de ' + f.sect : 'todas las UT/OCT';
     if (q) ambito += ' · búsqueda “' + f.q + '”';
     var dias = r.plazo ? L.diasEntre(hoy, r.plazo) : null;
@@ -511,26 +627,26 @@
       (plazoTxt ? 'Plazo de remisión a la UTAI: <b>' + esc(plazoTxt) + '</b>. ' : '') +
       'Se emite cuando todas las invitaciones directas a la agricultura familiar del semestre están culminadas (adjudicadas o desiertas). El tablero muestra lo registrado en la herramienta: la remisión a la UTAI por el SGD no se registra aquí.</p>' +
       (r.hab === false ? '<p class="nota"><span class="tag warn">Generación no habilitada</span> La UTAI aún no habilita la generación del Word por las UT/OCT.</p>' : '') + '</div>';
-    h += '<div class="kpis">' + kpi(num(base.length), 'UT/OCT', 'data-sit=""', S.sit31 ? '' : ' activo') +
-      ORDEN31.map(function (k) { return kpi(num(cnt[k]), SIT31[k].k, 'data-sit="' + k + '"', S.sit31 === k ? ' activo' : ''); }).join('') + '</div>';
-    h += '<div class="card"><div class="cab"><h2>Situación por UT/OCT</h2><span class="nota">' + (S.sit31 ? esc(SIT31[S.sit31].t) + ' · ' : '') + num(sel.length) + ' UT/OCT</span></div>';
-    if (!sel.length) return h + vacio('Ninguna UT/OCT de ' + esc(ambito) + ' está en esta situación.') + '</div>';
-    h += '<div class="scroll"><table class="tb"><thead><tr><th>UT/OCT</th><th>Sectorista</th><th>Situación</th><th class="n" title="Invitaciones directas a la agricultura familiar del semestre">Invitaciones AF</th><th>Por culminar</th><th>Respuestas guardadas</th><th>Word generado</th></tr></thead><tbody>' +
+    h += '<div class="kpis">' + kpi(num(baseSit.length), 'UT/OCT', 'data-sit=""', S.f31.sit ? '' : ' activo') +
+      ORDEN31.map(function (k) { return kpi(num(cnt[k]), SIT31[k].k, 'data-sit="' + k + '"', sitSel === k ? ' activo' : ''); }).join('') + '</div>';
+    h += '<div class="card"><div class="cab"><h2>Situación por UT/OCT</h2><span class="nota">' + num(sel.length) + (sel.length === base.length ? '' : ' de ' + num(base.length)) + ' UT/OCT' +
+      (activos.length ? ' · filtrada por ' + esc(listaY31(activos)) + ' · <button class="lnk" data-f31clear>Quitar filtros de la tabla</button>' : '') + '</span></div>';
+    h += '<div class="scroll"><table class="tb tb31"><thead><tr>' + COL31.map(th31).join('') + '</tr></thead><tbody>' +
+      (sel.length ? '' : '<tr><td colspan="' + COL31.length + '" class="muted">Ninguna UT/OCT de ' + esc(ambito) + ' cumple estos filtros.</td></tr>') +
       sel.map(function (y) {
         var x = y.x, st = SIT31[y.s];
         // por estado: «ZONA I/APU, ZONA II/APU y ZONA III/APU (en elaboración)»
         var grupos = [], porEst = {};
         (x.pend || []).forEach(function (p) { var e = String(p[2] || '').toLowerCase(); if (!porEst[e]) { porEst[e] = []; grupos.push(e); } porEst[e].push(p); });
-        var listaY = function (a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1]; };
         var pend = grupos.length ? grupos.map(function (e) {
-          return listaY(porEst[e].map(function (p) { return S.P.has(p[0]) ? '<button class="lnk" data-abrir="' + esc(p[0]) + '">' + esc(p[1]) + '</button>' : esc(p[1]); })) + ' <span class="muted">(' + esc(e) + ')</span>';
+          return listaY31(porEst[e].map(function (p) { return S.P.has(p[0]) ? '<button class="lnk" data-abrir="' + esc(p[0]) + '">' + esc(p[1]) + '</button>' : esc(p[1]); })) + ' <span class="muted">(' + esc(e) + ')</span>';
         }).join('; ') : '<span class="muted">' + (x.af ? 'Ninguna' : 'Sin invitaciones AF registradas') + '</span>';
         return '<tr><td><button class="lnk" data-ut="' + esc(y.u.c) + '">' + esc(y.u.n) + '</button></td><td>' + esc(y.u.s) + '</td>' +
           '<td><span class="tag ' + st.c + '" data-tip="' + et(st.d) + '">' + esc(st.t) + '</span></td><td class="n">' + num(x.af || 0) + '</td><td class="sm">' + pend + '</td>' +
           '<td class="sm">' + (x.r ? esc(L.fechaHora(x.r)) : '<span class="muted">Sin respuestas</span>') + '</td>' +
           '<td class="sm">' + (x.w ? esc(L.fechaHora(x.w)) : '<span class="muted">No generado</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
+      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
     return h;
   }
 
@@ -605,6 +721,8 @@
     cont.innerHTML = html;
     var o = $('#orden'); if (o) o.value = S.orden;
     if (foco === 'qPre') { var q = $('#qPre'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    if (S._foco31) { var bf = document.querySelector('[data-f31="' + S._foco31 + '"]'); S._foco31 = ''; if (bf) bf.focus({ preventScroll: true }); }
+    if (abierto31()) posF31();   // la tabla se volvió a dibujar con la lista de un filtro abierta
     if (S.abierto) pintarModal();
     pintarChips();
     var e = $('#hFiltro'); if (e) e.textContent = filtroActivoTxt();
@@ -641,6 +759,7 @@
   function cambiarVista(v, sinHash) {
     if (!VISTAS[v]) v = 'res';
     S.vista = v;
+    cerrarF31();
     Object.keys(VISTAS).forEach(function (k) { $(VISTAS[k][0]).hidden = k !== v; var t = $('[data-vista="' + k + '"]'); t.setAttribute('aria-selected', k === v ? 'true' : 'false'); t.classList.toggle('on', k === v); });
     if (!sinHash) try { history.replaceState(null, '', '#' + VISTAS[v][1]); } catch (e) { }
     programar();
@@ -660,7 +779,7 @@
     $('#fSect').onchange = function () { S.f.sect = this.value; opcionesFiltros(); guardarFiltros(); programar(); };
     $('#fMod').onchange = function () { S.f.mod = this.value; guardarFiltros(); programar(); };
     var tq = 0; $('#fQ').oninput = function () { var v = this.value; clearTimeout(tq); tq = setTimeout(function () { S.f.q = v.trim(); guardarFiltros(); programar(); }, 200); };
-    $('#limpiar').onclick = function () { S.f = { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' }; S.sit31 = ''; opcionesFiltros(); guardarFiltros(); programar(); };
+    $('#limpiar').onclick = function () { S.f = { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' }; S.f31 = {}; cerrarF31(); opcionesFiltros(); guardarFiltros(); programar(); };
     $('#btnSalir').onclick = function () { if (H.salir) H.salir(); };
     // delegación de clics
     // últimos registros: se recuerda qué UT/OCT plegó el usuario (el evento toggle no burbujea: se escucha en captura)
@@ -670,13 +789,19 @@
       if (d.matches('details[data-actg]')) { if (d.open) S.actAbiertos.add(d.getAttribute('data-actg')); else S.actAbiertos.delete(d.getAttribute('data-actg')); }
     }, true);
     document.addEventListener('click', function (ev) {
-      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-agagr],[data-utag],[data-sit],#csv,.cerrar,#modal');
+      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-agagr],[data-utag],[data-sit],[data-f31],[data-f31clear],#csv,.cerrar,#modal');
       if (!t) return;
       if (t.id === 'modal') { if (ev.target === t) cerrar(); return; }
       if (t.classList.contains('cerrar')) { cerrar(); return; }
       if (t.id === 'csv') { descargarCSV(); return; }
       if (t.hasAttribute('data-abrir')) { abrir(t.getAttribute('data-abrir')); return; }
-      if (t.hasAttribute('data-sit')) { var sv = t.getAttribute('data-sit'); S.sit31 = S.sit31 === sv ? '' : sv; programar(); return; }
+      if (t.hasAttribute('data-sit')) {   // cifra del reporte: equivale al filtro de la columna Situación
+        var sv = t.getAttribute('data-sit');
+        if (!sv || (S.f31.sit && S.f31.sit.length === 1 && S.f31.sit[0] === sv)) delete S.f31.sit; else S.f31.sit = [sv];
+        cerrarF31(); programar(); return;
+      }
+      if (t.hasAttribute('data-f31')) { abrirF31(t.getAttribute('data-f31'), t); return; }
+      if (t.hasAttribute('data-f31clear')) { S.f31 = {}; cerrarF31(); programar(); return; }
       if (t.hasAttribute('data-utag')) { var cu = t.getAttribute('data-utag'); S.f.ut = S.f.ut === cu ? '' : cu; opcionesFiltros(); guardarFiltros(); programar(); window.scrollTo({ top: 0 }); return; }
       if (t.hasAttribute('data-agagr')) { S.agAgr = t.getAttribute('data-agagr') === 'acto' ? 'acto' : 'ut'; try { localStorage.setItem('conv2027_agagr', S.agAgr); } catch (e) { } programar(); return; }
       if (t.hasAttribute('data-quitar')) { S.f[t.getAttribute('data-quitar')] = ''; guardarFiltros(); programar(); return; }

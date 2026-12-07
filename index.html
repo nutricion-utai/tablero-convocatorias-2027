@@ -161,6 +161,23 @@ table.tb{width:100%;border-collapse:collapse;font-size:14.5px}
 .tag.reg{background:#EDE7F6;color:#4A2C8F}
 .tag.ok{background:var(--ok-soft);color:var(--ok)}
 .tag.gris{background:var(--gray-soft);color:var(--ink2)}
+/* filtros por encabezado (pestaña Reporte Ley 31071) */
+.thc{display:inline-flex;align-items:center;gap:3px}
+.tb th.n .thc{justify-content:flex-end}
+.thf{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer;opacity:.75}
+.thf:hover,.thf:focus-visible{opacity:1;background:var(--gray-soft);color:var(--ink)}
+.thf.act{opacity:1;background:var(--azul-soft);color:var(--azul)}
+.f31pop{position:fixed;z-index:58;width:290px;max-width:calc(100vw - 16px);background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);box-shadow:0 10px 28px rgba(0,0,0,.18);padding:10px 12px;font-size:14px}
+.f31cab{font-weight:700;font-size:13px;color:var(--ink2);margin-bottom:8px}
+.f31q{width:100%;font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);color:var(--ink);margin-bottom:6px}
+.f31op{display:flex;align-items:center;gap:8px;padding:4px 2px;cursor:pointer;line-height:1.3}
+.f31op[hidden]{display:none}
+.f31op .tn{margin-left:auto;padding-left:8px}
+.f31todo{border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:2px;font-weight:600}
+.f31lista{max-height:260px;overflow:auto}
+.f31pie{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--rule)}
+.f31b{font-size:14px;font-weight:600;padding:6px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--surface);color:var(--ink2);cursor:pointer}
+.btn:disabled,.f31b:disabled{opacity:.45;cursor:not-allowed;filter:none}
 .rp{display:inline-block;font-size:12.5px;font-weight:600;border-radius:5px;padding:0 6px;margin:1px 0;background:var(--gray-soft)}
 .rp.r-adjudicado{background:var(--ok-soft);color:var(--ok)}
 .rp.r-desierto{background:var(--warn-soft);color:var(--warn)}
@@ -417,7 +434,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:14.5px}
 <!-- ?v=: subir el número en cada actualización; GitHub Pages deja los archivos 10 min en la caché del navegador
      y, sin él, una página nueva puede cargar el código anterior -->
 <script src="logica.js?v=2.0.59"></script>
-<script src="app.js?v=2.0.83"></script>
+<script src="app.js?v=2.0.83b"></script>
 <script type="module" src="boot.mjs?v=2.0.83"></script>
 </body>
 </html>
