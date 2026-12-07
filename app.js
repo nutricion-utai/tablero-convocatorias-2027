@@ -498,18 +498,18 @@
   var ICO_F31 = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2 3h12l-4.6 5.4V13l-2.8 1.4V8.4z" fill="currentColor"/></svg>';
   function listaY31(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1]; }
   var COL31 = [
-    { k: 'ut', t: 'UT/OCT', o: 'filas', v: function (y) { return [y.u.n]; } },
-    { k: 'sect', t: 'Sectorista', v: function (y) { return [y.u.s || 'Sin sectorista']; } },
-    { k: 'sit', t: 'Situación', o: ORDEN31, v: function (y) { return [y.s]; }, txt: function (v) { return SIT31[v] ? SIT31[v].t : v; } },
-    { k: 'af', t: 'Invitaciones AF', n: true, o: 'num', tip: 'Invitaciones directas a la agricultura familiar del semestre', v: function (y) { return [String(y.x.af || 0)]; } },
-    { k: 'pend', t: 'Por culminar', v: function (y) {
+    { k: 'ut', t: 'UT/OCT', f: 'UT/OCT', o: 'filas', v: function (y) { return [y.u.n]; } },
+    { k: 'sect', t: 'Sectorista', f: 'sectorista', v: function (y) { return [y.u.s || 'Sin sectorista']; } },
+    { k: 'sit', t: 'Situación', f: 'situación', o: ORDEN31, v: function (y) { return [y.s]; }, txt: function (v) { return SIT31[v] ? SIT31[v].t : v; } },
+    { k: 'af', t: 'Invitaciones AF', f: 'invitaciones AF', n: true, o: 'num', tip: 'Invitaciones directas a la agricultura familiar del semestre', v: function (y) { return [String(y.x.af || 0)]; } },
+    { k: 'pend', t: 'Por culminar', f: 'invitaciones por culminar', v: function (y) {
       var p = y.x.pend || [], e = [];
       if (!p.length) return [y.x.af ? 'Ninguna' : 'Sin invitaciones AF registradas'];
       p.forEach(function (q) { var s = 'Invitaciones ' + String(q[2] || 'sin estado').toLowerCase(); if (e.indexOf(s) < 0) e.push(s); });
       return e;
     } },
-    { k: 'r', t: 'Respuestas guardadas', o: 'fecha', v: function (y) { return [y.x.r ? L.fecha(y.x.r.slice(0, 10)) : 'Sin respuestas']; } },
-    { k: 'w', t: 'Word generado', o: 'fecha', v: function (y) { return [y.x.w ? L.fecha(y.x.w.slice(0, 10)) : 'No generado']; } }
+    { k: 'r', t: 'Respuestas guardadas', f: 'respuestas guardadas', o: 'fecha', v: function (y) { return [y.x.r ? L.fecha(y.x.r.slice(0, 10)) : 'Sin respuestas']; } },
+    { k: 'w', t: 'Word generado', f: 'Word generado', o: 'fecha', v: function (y) { return [y.x.w ? L.fecha(y.x.w.slice(0, 10)) : 'No generado']; } }
   ];
   function col31(k) { return COL31.filter(function (c) { return c.k === k; })[0]; }
   /** ¿La fila pasa los filtros por encabezado? Sin contar el de la columna «excepto». Una fila pasa si alguno de sus valores está marcado. */
@@ -528,7 +528,7 @@
     return a.sort(function (x, y) { return x.localeCompare(y, 'es'); });
   }
   function th31(c) {
-    var act = !!S.f31[c.k], et31 = 'Filtrar por ' + c.t.toLowerCase();
+    var act = !!S.f31[c.k], et31 = 'Filtrar por ' + c.f;
     return '<th' + (c.n ? ' class="n"' : '') + (c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="thc">' + esc(c.t) +
       '<button type="button" class="thf' + (act ? ' act' : '') + '" data-f31="' + c.k + '" aria-haspopup="dialog" aria-expanded="' + (abierto31() === c.k ? 'true' : 'false') + '" aria-label="' + esc(et31 + (act ? ' (filtro activo)' : '')) + '" title="' + esc(et31) + '">' + ICO_F31 + '</button></span></th>';
   }
@@ -563,8 +563,8 @@
     vals = ordenValores31(c, vals);
     var sel = S.f31[k] || null, txt = c.txt || function (v) { return v; };
     var p = document.createElement('div');
-    p.id = 'f31pop'; p.className = 'f31pop'; p.setAttribute('role', 'dialog'); p.setAttribute('data-col', k); p.setAttribute('aria-label', 'Filtrar por ' + c.t.toLowerCase());
-    p.innerHTML = '<div class="f31cab">Filtrar por ' + esc(c.t.toLowerCase()) + '</div>' +
+    p.id = 'f31pop'; p.className = 'f31pop'; p.setAttribute('role', 'dialog'); p.setAttribute('data-col', k); p.setAttribute('aria-label', 'Filtrar por ' + c.f);
+    p.innerHTML = '<div class="f31cab">Filtrar por ' + esc(c.f) + '</div>' +
       (vals.length > 8 ? '<input type="search" class="f31q" placeholder="Buscar" aria-label="Buscar entre los valores">' : '') +
       '<label class="f31op f31todo"><input type="checkbox" data-todo> <span>Seleccionar todo</span></label>' +
       '<div class="f31lista">' + vals.map(function (v) {
@@ -616,7 +616,7 @@
     var cnt = {}; ORDEN31.forEach(function (k) { cnt[k] = 0; }); baseSit.forEach(function (y) { cnt[y.s]++; });
     var sel = base.filter(function (y) { return pasaF31(y); });
     var sitSel = S.f31.sit && S.f31.sit.length === 1 ? S.f31.sit[0] : '';
-    var activos = COL31.filter(function (c) { return S.f31[c.k]; }).map(function (c) { return c.t.toLowerCase(); });
+    var activos = COL31.filter(function (c) { return S.f31[c.k]; }).map(function (c) { return c.f; });
     var ambito = f.ut ? utNombre(f.ut) : f.sect ? 'UT/OCT de ' + f.sect : 'todas las UT/OCT';
     if (q) ambito += ' · búsqueda “' + f.q + '”';
     var dias = r.plazo ? L.diasEntre(hoy, r.plazo) : null;
