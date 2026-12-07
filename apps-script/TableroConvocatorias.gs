@@ -101,6 +101,7 @@ function tcPublicarProceso_(proc, usuario, anterior) {
       cambios = tcCambiosDe_(b).concat(tcEvento_({ id: proc.id, ut: b.doc.utn, z: b.doc.zona, m: b.doc.mod, c: b.doc.conv,
         a: Number(proc.version) === 1 ? 'Registró el proceso' : tcTextoAvance_(b.doc), u: tcNombreUsuario_(usuario), p: paq, d: det }, b.doc.ut));
     }
+    if (proc.modalidad === 'AF') cambios = cambios.concat(tcR31Cambio_()); // v2.0.83: condición para emitir el reporte de la Ley N° 31071
     tcLote_(cambios, 1);
   } catch (e) { tcError_('Publicar ' + (proc && proc.id), e); }
 }
@@ -112,6 +113,7 @@ function tcRetirarProceso_(p, usuario) {
     var cambios = tcBorrarDocs_(p.id);
     if (!tcEsPrueba_(p)) cambios = cambios.concat(tcEvento_({ id: p.id, ut: p.utNombre || p.ut, z: p.zona, m: p.modalidad, c: p.convocatoria,
       a: 'Eliminó el proceso', u: tcNombreUsuario_(usuario), p: [], d: [] }, p.ut));
+    if (p.modalidad === 'AF') cambios = cambios.concat(tcR31Cambio_()); // v2.0.83
     tcLote_(cambios, 1);
   } catch (e) { tcError_('Retirar ' + (p && p.id), e); }
 }
@@ -147,7 +149,7 @@ function tcBorrarTablero() {
     tcListar_(TC.RAIZ + '/datos/' + c).forEach(function (d) { cambios.push({ ruta: TC.RAIZ + '/datos/' + c + '/' + d.id, borrar: true }); });
   });
   tcListar_(TC.RAIZ + '/datos/vivo', ['t']).forEach(function (d) { cambios.push({ ruta: TC.RAIZ + '/datos/vivo/' + d.id, borrar: true }); }); // v2.0.72
-  ['meta', 'vivo', 'estado'].forEach(function (n) { cambios.push({ ruta: TC.RAIZ + '/' + n, borrar: true }); });
+  ['meta', 'vivo', 'estado', 'r31071'].forEach(function (n) { cambios.push({ ruta: TC.RAIZ + '/' + n, borrar: true }); }); // v2.0.83: r31071
   tcLote_(cambios, 3);
   try { tcVivoGuardar_(PropertiesService.getScriptProperties(), ''); } catch (e) { }
   console.log('Se borraron ' + cambios.length + ' documentos del tablero.');
@@ -194,6 +196,9 @@ function tcSincronizarTodo() {
   tcListar_(TC.RAIZ + '/datos/procesos', ['h', 'v']).forEach(function (d) { pub[d.id] = d; });
   tcListar_(TC.RAIZ + '/datos/precios', ['h']).forEach(function (d) { pubPre[d.id] = d; });
   var meta = tcMeta_(ctx), metaPub = tcPedir_('get', TC_BASE + '/' + tcRuta_(TC.RAIZ + '/meta') + '?mask.fieldPaths=h', undefined, 3);
+  var r31 = null, r31Pub = null; // v2.0.83: situación del reporte semestral de la Ley N° 31071
+  try { r31 = tcR31Doc_(); r31Pub = tcPedir_('get', TC_BASE + '/' + tcRuta_(TC.RAIZ + '/r31071') + '?mask.fieldPaths=h', undefined, 3); }
+  catch (e) { r31 = null; console.warn('Reporte Ley 31071: ' + e.message); }
   var res = { escritos: 0, retirados: 0, sinCambio: 0, errores: err, incompleta: incompleta };
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -217,6 +222,7 @@ function tcSincronizarTodo() {
       Object.keys(pubPre).forEach(function (id) { if (!(id in vig) && pub[id] === undefined) cambios.push({ ruta: TC.RAIZ + '/datos/precios/' + id, borrar: true }); });
     }
     if (!metaPub || tcCampo_(metaPub.fields, 'h') !== meta.h) cambios.push({ ruta: TC.RAIZ + '/meta', datos: meta });
+    if (r31 && (!r31Pub || tcCampo_(r31Pub.fields, 'h') !== r31.h)) cambios.push({ ruta: TC.RAIZ + '/r31071', datos: r31 });
     try { cambios = cambios.concat(tcSembrarVivoUT_()); } catch (e) { console.warn('Últimos registros por UT/OCT: ' + e.message); } // v2.0.72
     var ahora = tcAhora_();
     cambios.push({ ruta: TC.RAIZ + '/estado', datos: { d: JSON.stringify({ sinc: ahora, procesos: Object.keys(vig).length, incompleta: incompleta }), t: ahora } });
@@ -246,6 +252,43 @@ function tcContexto_(fresco) {
 }
 function tcConOg_(ctx) { ctx.og = ordenGrupos_(); return ctx; }
 
+/** v2.0.83: plazo de remisión del reporte semestral por semestre (CONFIG › R31071_PLAZO_<semestre>, aaaa-mm-dd, lo reemplaza). */
+var TC_R31_PLAZOS = { '2026-II': '2026-12-30' }; // Memorando Múltiple N° 000838-2026-MIDIS/PNCM-UTAI
+/**
+ * v2.0.83: documento conv2027/r31071 con la situación del reporte semestral de la Ley N° 31071 de cada UT/OCT en el semestre vigente:
+ * invitaciones directas AF del semestre y las que falta culminar (condición para emitir), hora del último guardado de las respuestas
+ * y del último Word generado. No lleva nombres, correos ni respuestas.
+ */
+function tcR31Doc_() {
+  var hoy = Utilities.formatDate(new Date(), 'America/Lima', 'yyyy-MM-dd'), sems = R31.semestres(hoy), sem = sems[sems.length - 1], cfg = config_();
+  var porUT = {};
+  indiceProcesos_().forEach(function (p) { var u = String(p.ut || '').toUpperCase(); (porUT[u] = porUT[u] || []).push(p); });
+  var sh = hojaR31_(), n = sh.getLastRow(), tz = sh.getParent().getSpreadsheetTimeZone(), filas = {};
+  var hora = function (x) { return x instanceof Date ? Utilities.formatDate(x, 'America/Lima', "yyyy-MM-dd'T'HH:mm:ss") : String(x || ''); };
+  (n > 1 ? sh.getRange(2, 1, n - 1, R31_TABLA.length).getValues() : []).forEach(function (r) {
+    if (codigoR31_(r[2], tz) !== sem) return;
+    filas[codigoR31_(r[0], tz).toUpperCase()] = { r: r[3] ? hora(r[5]) : '', w: r[9] ? hora(r[7]) : '' };
+  });
+  var uts = {};
+  leerTabla_('UT').filter(function (u) { return String(u.activo) !== 'No'; }).forEach(function (u) {
+    var c = String(u.codigo).toUpperCase(), cond = R31.condicion(porUT[c] || [], sem), f = filas[c] || {};
+    uts[c] = { af: cond.procesos.length, pend: cond.pendientes.map(function (x) { return [String(x.id || ''), String(x.zona || ''), String(x.estado || '')]; }),
+      r: f.r || '', w: f.w || '' };
+  });
+  var datos = { sem: sem, semTxt: R31.semestreTxt(sem), hab: habilitadoR31_(cfg, sem), mm: String(cfg['R31071_MM_' + sem] || '').trim(),
+    mmF: fechaISO_(cfg['R31071_MM_FECHA_' + sem]) || '', plazo: fechaISO_(cfg['R31071_PLAZO_' + sem]) || TC_R31_PLAZOS[sem] || '', uts: uts };
+  var d = JSON.stringify(datos);
+  return { d: d, h: tcHash_(d), t: tcAhora_() };
+}
+/** v2.0.83: escritura del documento del reporte, para sumarla a otra; si falla, la otra sigue. */
+function tcR31Cambio_() {
+  try { return [{ ruta: TC.RAIZ + '/r31071', datos: tcR31Doc_() }]; } catch (e) { tcError_('Reporte Ley 31071', e); return []; }
+}
+/** v2.0.83: publica la situación del reporte al guardar o generar un reporte o al habilitar su generación. Nunca lanza errores. */
+function tcPublicarR31_() {
+  try { if (tcActivo_()) tcLote_(tcR31Cambio_(), 1); } catch (e) { tcError_('Reporte Ley 31071', e); }
+}
+
 /** Documento conv2027/meta: UT/OCT con su sectorista, feriados y datos generales. */
 function tcMeta_(ctx) {
   var uts = leerTabla_('UT').filter(function (u) { return String(u.activo) !== 'No'; }).map(function (u) {
@@ -273,7 +316,7 @@ function tcConstruir_(proc, idx, ctx) {
   var pasos = {}, pr = null;
   try { pr = Calc.progresoProceso(proc, { feriados: ctx.feriados, og: og }); } catch (e) { }
   Calc.PASOS_PROCESO.forEach(function (k) {
-    if (k === 'herramienta') return;
+    if (k === 'herramienta' || k === 'exp') return; // v2.0.79: el expediente final no es uno de los 12 pasos del tablero
     var x = pr && pr.pasos[k];
     pasos[k] = x ? [(pr.hecho ? pr.hecho[k] : x.ok) ? 1 : 0, x.datos ? 1 : 0] : [0, 0];
   });
@@ -456,7 +499,7 @@ function tcVivoGuardar_(props, d) {
 }
 var TC_PASOS = { zona: '7.1.1 Zona o CG', paquete: '7.1.2 Paquete de alimentos', crono: '7.1.3 Cronograma', repres: '7.1.6 Representantes',
   conv: 'Convocatoria o invitación', recep: 'Presentación de propuestas', verif: 'Verificación preliminar', doc: 'Evaluación documentaria',
-  alm: 'Evaluación de almacenes', cot: 'Evaluación de cotizaciones', res: 'Resultados', acta: 'Acta de compromiso', herramienta: 'Lista para la herramienta de menú' };
+  alm: 'Evaluación de almacenes', cot: 'Evaluación de cotizaciones', res: 'Resultados', acta: 'Acta de compromiso', exp: 'Expediente final', herramienta: 'Lista para la herramienta de menú' };
 /**
  * v2.0.45: paquetes (NP, P1, P2…) cuyos datos cambiaron entre la versión anterior y la nueva del proceso: alimentos, datos del
  * paquete, paquetes marcados en 7.1.1, documentos generados, invitados y lo que se registra por paquete en la evaluación
