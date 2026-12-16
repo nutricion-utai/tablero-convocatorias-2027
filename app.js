@@ -151,16 +151,28 @@
   // ==================================================================== RESUMEN
   /** v2.0.99: CG de los procesos (sin repetir) y cuántos tienen adjudicados paquetes de no perecibles y de perecibles.
    *  Un CG tiene un tipo adjudicado si algún proceso suyo tiene adjudicado un paquete de ese tipo (en la modalidad excepcional, el paquete único cuenta para los dos). */
+  // v2.1.0: cada paquete (NP, P1, P2...) cuenta por separado: el CG es completo si tiene NP y P y todos sus paquetes adjudicados;
+  // si solo algunos están adjudicados (p. ej., P1 adjudicado y P2 desierto), es parcial. Un paquete adjudicado en otra convocatoria cuenta.
   function coberturaCG(ps) {
-    var todos = {}, np = {}, pe = {}, sinDato = 0;
+    var cg = {}, sinDato = 0;
     ps.forEach(function (p) {
       if (!p.cgs || !p.cgs.length) { if (p.ncg) sinDato++; return; }
-      var tNP = false, tP = false;
-      Object.keys(p.resPaq || {}).forEach(function (k) { if (p.resPaq[k] !== 'adjudicado') return; var t = tipoPaq(p.mod, k); if (t !== 'p') tNP = true; if (t !== 'np') tP = true; });
-      p.cgs.forEach(function (c) { var k = p.ut + '|' + c; todos[k] = true; if (tNP) np[k] = true; if (tP) pe[k] = true; });
+      var paqs = Object.keys(p.resPaq || {});
+      p.cgs.forEach(function (c) {
+        var o = cg[p.ut + '|' + c] = cg[p.ut + '|' + c] || {};
+        paqs.forEach(function (k) {
+          var cod = String(k).toUpperCase(), q = o[cod] = o[cod] || { t: tipoPaq(p.mod, k), adj: false };
+          if (p.resPaq[k] === 'adjudicado') q.adj = true;
+        });
+      });
     });
     var n = 0, ambos = 0, parcial = 0;
-    Object.keys(todos).forEach(function (k) { n++; if (np[k] && pe[k]) ambos++; else if (np[k] || pe[k]) parcial++; });
+    Object.keys(cg).forEach(function (k) {
+      n++;
+      var q = cg[k], cods = Object.keys(q), hayNP = false, hayP = false, alguno = false, todos = cods.length > 0;
+      cods.forEach(function (c) { var x = q[c]; if (x.t !== 'p') hayNP = true; if (x.t !== 'np') hayP = true; if (x.adj) alguno = true; else todos = false; });
+      if (hayNP && hayP && todos) ambos++; else if (alguno) parcial++;
+    });
     return { n: n, ambos: ambos, parcial: parcial, sinDato: sinDato };
   }
   function vistaResumen(arr) {
