@@ -149,6 +149,20 @@
   }
 
   // ==================================================================== RESUMEN
+  /** v2.0.99: CG de los procesos (sin repetir) y cuántos tienen adjudicados paquetes de no perecibles y de perecibles.
+   *  Un CG tiene un tipo adjudicado si algún proceso suyo tiene adjudicado un paquete de ese tipo (en la modalidad excepcional, el paquete único cuenta para los dos). */
+  function coberturaCG(ps) {
+    var todos = {}, np = {}, pe = {}, sinDato = 0;
+    ps.forEach(function (p) {
+      if (!p.cgs || !p.cgs.length) { if (p.ncg) sinDato++; return; }
+      var tNP = false, tP = false;
+      Object.keys(p.resPaq || {}).forEach(function (k) { if (p.resPaq[k] !== 'adjudicado') return; var t = tipoPaq(p.mod, k); if (t !== 'p') tNP = true; if (t !== 'np') tP = true; });
+      p.cgs.forEach(function (c) { var k = p.ut + '|' + c; todos[k] = true; if (tNP) np[k] = true; if (tP) pe[k] = true; });
+    });
+    var n = 0, ambos = 0, parcial = 0;
+    Object.keys(todos).forEach(function (k) { n++; if (np[k] && pe[k]) ambos++; else if (np[k] || pe[k]) parcial++; });
+    return { n: n, ambos: ambos, parcial: parcial, sinDato: sinDato };
+  }
   function vistaResumen(arr) {
     var base = filtrar(arr, true, true), sel = filtrar(arr);
     var cuenta = function (fn) { return base.filter(fn).length; };
@@ -161,7 +175,12 @@
       kpi(num(cuenta(function (p) { return p.e === 'Adjudicado'; })), 'adjudicados', 'data-est="Adjudicado"', act('Adjudicado')) +
       kpi(num(cuenta(function (p) { return p.e === 'Desierto'; })), 'desiertos', 'data-est="Desierto"', act('Desierto')) +
       kpi(num(nAl), 'con alerta de agricultura familiar' + (nAlta ? ' <em class="crit">(' + nAlta + ' iniciada' + (nAlta > 1 ? 's' : '') + ')</em>' : ''), 'data-est="alerta"', act('alerta')) +
-      '</div>';
+      '</div>' +
+      (function () {   // v2.0.99: cobertura de los CG con proveedores adjudicados
+        var c = coberturaCG(base), pc = function (x) { return c.n ? L.pct(x, c.n) : '-'; }, de = function (x) { return '<br><span class="muted">' + num(x) + ' de ' + num(c.n) + ' CG de los procesos registrados</span>'; };
+        return '<div class="kpis kpis-cg">' + kpi(pc(c.ambos), 'de CG con proveedores adjudicados (perecibles y no perecibles)' + de(c.ambos), 'data-noop') +
+          kpi(pc(c.parcial), 'de CG con adjudicación parcial (perecibles o no perecibles)' + de(c.parcial), 'data-noop') + '</div>';
+      })();
     // cobertura de los procesos filtrados
     var nin = sel.reduce(function (s, p) { return s + (p.nin || 0); }, 0), nsa = sel.reduce(function (s, p) { return s + (p.nsa || 0); }, 0), ncg = sel.reduce(function (s, p) { return s + (p.ncg || 0); }, 0);
     h += '<p class="cobertura">Los ' + num(sel.length) + ' procesos de ' + esc(filtroActivoTxt()) + ' abarcan <b>' + num(ncg) + '</b> CG, <b>' + num(nsa) + '</b> servicios alimentarios y <b>' + num(nin) +
@@ -441,8 +460,12 @@
       var porUT = {};
       x.lPaq.forEach(function (q) {
         var u = porUT[q.p.ut] = porUT[q.p.ut] || { np: {}, pe: {} }, t = tipoPaq(q.p.mod, q.paq);
-        if (t !== 'p') u.np[q.p.id] = q.p.ncg || 0;
-        if (t !== 'np') u.pe[q.p.id] = q.p.ncg || 0;
+        // v2.0.99: con la lista de CG del proceso, cada CG se cuenta una sola vez; sin ella, se suma el N° de CG del proceso
+        var cgs = q.p.cgs && q.p.cgs.length ? q.p.cgs : null;
+        [[t !== 'p', u.np], [t !== 'np', u.pe]].forEach(function (z) {
+          if (!z[0]) return;
+          if (cgs) cgs.forEach(function (c) { z[1]['c:' + c] = 1; }); else z[1]['p:' + q.p.id] = q.p.ncg || 0;
+        });
       });
       Object.keys(porUT).forEach(function (ut) {
         var u = porUT[ut], suma = function (o) { return Object.keys(o).reduce(function (s, k) { return s + o[k]; }, 0); };
@@ -458,7 +481,7 @@
     var activos = COLLP.filter(function (c) { return S.f31[c.k]; }).map(function (c) { return c.f; });
     var tot = function (k) { return sel.reduce(function (s, y) { return s + (y[k] || 0); }, 0); };
     return '<div class="card"><div class="cab"><h2>' + esc(tituloListado()) + '</h2><span class="der"><button class="btn" id="csvLP">Descargar CSV</button></span></div>' +
-      '<p class="nota">Una fila por Unidad Territorial y proveedor. El N° de CG suma los CG de cada proceso en que el proveedor tiene adjudicado el paquete de alimentos no perecibles o perecibles (en la modalidad excepcional, el paquete único cuenta en ambas columnas). No se publica el RUC de las personas naturales. Use el embudo de cada encabezado para filtrar, como en una hoja de cálculo.' +
+      '<p class="nota">Una fila por Unidad Territorial y proveedor. El N° de CG cuenta, sin repetir, los CG de los procesos en que el proveedor tiene adjudicado el paquete de alimentos no perecibles o perecibles (en la modalidad excepcional, el paquete único cuenta en ambas columnas). Use el embudo de cada encabezado para filtrar, como en una hoja de cálculo.' +
       (activos.length ? ' Filtrada por ' + esc(listaY31(activos)) + ' · <button class="lnk" data-flpclear>Quitar filtros de la tabla</button>' : '') + '</p>' +
       (sel.length || activos.length ? '<div class="scroll"><table class="tb lp"><thead><tr>' + COLLP.map(th31).join('') + '</tr></thead><tbody>' +
         sel.map(function (y) {
@@ -487,7 +510,7 @@
       kpi(num(lista.filter(function (x) { return x.nUT > 1; }).length), 'adjudicados en más de una UT/OCT', 'data-noop') +
       kpi(num(Object.keys(procs).length), 'procesos con proveedor adjudicado', 'data-noop') + '</div>';
     if (!lista.length) return h + '<div class="card">' + vacio('Aún no hay proveedores adjudicados en ' + esc(filtroActivoTxt()) + '. Aparecerán aquí en cuanto una UT/OCT registre la evaluación de cotizaciones con precios adjudicados.') + '</div>';
-    h += '<div class="card"><div class="cab"><h2>Proveedores adjudicados</h2><span class="nota">Proveedores con al menos un alimento adjudicado, según los precios registrados en la herramienta. No se publica el RUC de las personas naturales. Haga clic en un proveedor para ver sus paquetes adjudicados.</span>' +
+    h += '<div class="card"><div class="cab"><h2>Proveedores adjudicados</h2><span class="nota">Proveedores con al menos un alimento adjudicado, según los precios registrados en la herramienta. Haga clic en un proveedor para ver sus paquetes adjudicados.</span>' +
       '<span class="der"><input id="qPrv" type="search" placeholder="Buscar proveedor o RUC" value="' + esc(S.qPrv) + '"> <button class="btn" id="csvPrv">Descargar CSV</button></span></div>';
     h += vis.length ? '<div class="scroll"><table class="tb"><thead><tr><th>Proveedor</th><th>RUC</th><th>UT/OCT</th><th class="n">Procesos</th><th class="n">Paquetes</th><th class="n">Alimentos adjudicados</th><th>Modalidad</th></tr></thead><tbody>' +
       vis.map(function (x) {

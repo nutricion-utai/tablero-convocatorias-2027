@@ -89,6 +89,7 @@ section[hidden]{display:none}
 
 /* tarjetas de cifras */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+.kpis-cg{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:-4px}
 .kpi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r);padding:12px 14px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
 .kpi.fijo{cursor:default}
 .kpi b{font-size:30px;line-height:1.1;font-weight:700;color:var(--azul)}
@@ -428,7 +429,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:14.5px}
 <footer class="wrap pie">
   <p>Fuente: herramienta web de convocatorias de alimentos 2027 de la UTAI, con los datos que registran las especialistas en nutrición de las UT/OCT. No incluye los procesos de prueba.</p>
   <p>Marco: Directiva “Adquisición de alimentos por los Comités de Gestión en el marco del Modelo de cogestión comunal del Programa Nacional Cuna Más”, versión 8 (RDE N° 002396-2026-MIDIS/PNCM-DE), numeral 7, y Ley N° 31071, Ley de Compras Estatales de Alimentos de Origen en la Agricultura Familiar.</p>
-  <p>Cifras con punto decimal y coma de millares. Los RUC de personas naturales no se publican.</p>
+  <p>Cifras con punto decimal y coma de millares.</p>
 </footer>
 
 <div id="modal" hidden role="dialog" aria-modal="true" aria-label="Detalle del proceso"><div class="caja"></div></div>
@@ -438,7 +439,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:14.5px}
 <!-- ?v=: subir el número en cada actualización; GitHub Pages deja los archivos 10 min en la caché del navegador
      y, sin él, una página nueva puede cargar el código anterior -->
 <script src="logica.js?v=2.0.59"></script>
-<script src="app.js?v=2.0.99b"></script>
+<script src="app.js?v=2.0.99c"></script>
 <script type="module" src="boot.mjs?v=2.0.83"></script>
 </body>
 </html>

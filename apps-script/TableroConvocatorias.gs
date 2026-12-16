@@ -39,7 +39,7 @@
  *   - Los procesos de prueba no se publican (y se retiran si cambian a prueba).
  *   - Un activador revisa cada hora todos los procesos y corrige diferencias
  *     (cambios hechos a mano en la base, usuarios, sectorización).
- *   - Los RUC de personas naturales (que empiezan con 10) no se publican.
+ *   - Desde la v2.0.99 se publican también los RUC de personas naturales (que empiezan con 10), a pedido de la UTAI.
  *
  * Dónde escribe (proyecto Firebase "tablero-envios-pncm", el mismo del
  * tablero de envíos):
@@ -101,6 +101,7 @@ function tcPublicarProceso_(proc, usuario, anterior) {
       cambios = tcCambiosDe_(b).concat(tcEvento_({ id: proc.id, ut: b.doc.utn, z: b.doc.zona, m: b.doc.mod, c: b.doc.conv,
         a: Number(proc.version) === 1 ? 'Registró el proceso' : tcTextoAvance_(b.doc), u: tcNombreUsuario_(usuario), p: paq, d: det }, b.doc.ut));
     }
+    cambios = cambios.concat(tcResumenCambio_(proc.id, b ? tcFilaPublica_(b.doc) : null)); // widget de Android
     if (proc.modalidad === 'AF') cambios = cambios.concat(tcR31Cambio_()); // v2.0.83: condición para emitir el reporte de la Ley N° 31071
     tcLote_(cambios, 1);
   } catch (e) { tcError_('Publicar ' + (proc && proc.id), e); }
@@ -113,6 +114,7 @@ function tcRetirarProceso_(p, usuario) {
     var cambios = tcBorrarDocs_(p.id);
     if (!tcEsPrueba_(p)) cambios = cambios.concat(tcEvento_({ id: p.id, ut: p.utNombre || p.ut, z: p.zona, m: p.modalidad, c: p.convocatoria,
       a: 'Eliminó el proceso', u: tcNombreUsuario_(usuario), p: [], d: [] }, p.ut));
+    cambios = cambios.concat(tcResumenCambio_(p.id, null)); // widget de Android
     if (p.modalidad === 'AF') cambios = cambios.concat(tcR31Cambio_()); // v2.0.83
     tcLote_(cambios, 1);
   } catch (e) { tcError_('Retirar ' + (p && p.id), e); }
@@ -224,6 +226,7 @@ function tcSincronizarTodo() {
     if (!metaPub || tcCampo_(metaPub.fields, 'h') !== meta.h) cambios.push({ ruta: TC.RAIZ + '/meta', datos: meta });
     if (r31 && (!r31Pub || tcCampo_(r31Pub.fields, 'h') !== r31.h)) cambios.push({ ruta: TC.RAIZ + '/r31071', datos: r31 });
     try { cambios = cambios.concat(tcSembrarVivoUT_()); } catch (e) { console.warn('Últimos registros por UT/OCT: ' + e.message); } // v2.0.72
+    if (!incompleta) { var filasPub = {}; Object.keys(construidos).forEach(function (id) { if (id in vig) filasPub[id] = tcFilaPublica_(construidos[id].doc); }); cambios.push({ ruta: TC_PUB, datos: tcResumenDoc_(filasPub) }); } // widget de Android
     var ahora = tcAhora_();
     cambios.push({ ruta: TC.RAIZ + '/estado', datos: { d: JSON.stringify({ sinc: ahora, procesos: Object.keys(vig).length, incompleta: incompleta }), t: ahora } });
     tcLote_(cambios, 3);
@@ -309,7 +312,7 @@ function tcConstruir_(proc, idx, ctx) {
   if (!idx.paso && !idx.n_cg) { idx = Object.assign({}, idx); resumenIndice_(proc, idx); }
   var og = ctx.og, mod = proc.modalidad, af = mod === 'AF';
   var nombrePaq = function (cod) { try { return nombrePaquete_(proc, cod); } catch (e) { return ''; } };
-  var ruc = function (r) { r = String(r || '').trim(); return /^10/.test(r) ? '' : r; };
+  var ruc = function (r) { return String(r || '').trim(); };   // v2.0.99: se publican también los RUC 10 (personas naturales), a pedido de la UTAI (16/12/2026)
   var num = function (v) { var n = Number(v); return v === '' || v === null || v === undefined || !isFinite(n) ? null : n; };
 
   // avance de los 12 pasos (sin la herramienta de menú)
@@ -373,6 +376,10 @@ function tcConstruir_(proc, idx, ctx) {
     esp: ctx.usuarios[normCorreo_(proc.propietario)] || '', cre: String(proc.creado || ''), act: String(proc.actualizado || ''), ver: Number(proc.version) || 0,
     fEval: String(proc.fechaEval || ''), paqs: paqs, res: res, nAdj: filas.length
   };
+  // v2.0.99: CG del proceso (CUI o nombre), para contar en el tablero los CG con paquetes adjudicados sin repetirlos entre procesos
+  var cgs = [];
+  (proc.sa || []).forEach(function (x) { var k = String(x.cui_cg === undefined || x.cui_cg === null ? '' : x.cui_cg).trim() || 'N:' + String(x.nombre_cg || '').trim().toUpperCase(); if (cgs.indexOf(k) < 0) cgs.push(k); });
+  if (cgs.length) doc.cgs = cgs;
   if (Object.keys(md).length) doc.md = md;
   if (Object.keys(npq).length) doc.npq = npq;
   try { if (Calc.esRegularizacion(proc)) doc.reg = 1; } catch (e) { } // v2.0.59: solo en las regularizaciones, para no cambiar los demás documentos
@@ -561,7 +568,7 @@ var TC_DOCS = { ANEXO1: 'Anexo 1 (Zona o CG)', COT: 'Anexo 2 (cotización)', CRO
   CARTA21F: 'Anexo 21-F (carta de compromiso)' };
 /** Nombres de los datos que cambian, para el detalle de cada registro. */
 var TC_NOMBRES = {
-  linea: { dosif: 'dosificación', forma: 'presentación', envase: 'presentación', unidad: 'unidad', admiteLata: 'lata', lataMin: 'lata', lataMax: 'lata', principal: 'alimento principal',
+  linea: { dosif: 'dosificación', forma: 'presentación', envase: 'presentación', envases: 'presentación', envaseMenu: 'envase para la herramienta', unidad: 'unidad', admiteLata: 'lata', lataMin: 'lata', lataMax: 'lata', principal: 'alimento principal',
     precision: 'precisión', tca: 'TCA', nombre: 'nombre', grupo: 'grupo', idMaestra: 'alimento de la lista', tipo: 'tipo', variedad: 'variedad', variedades: 'variedad' },
   postor: { precios: 'precios', doc: 'evaluación documentaria', alm: 'evaluación de almacén', c1: 'criterios de la cotización', c2: 'criterios de la cotización',
     c3: 'criterios de la cotización', d2: 'criterios de la cotización', puntaje: 'puntaje', fechaRec: 'fecha de recepción', horaRec: 'hora de recepción',
@@ -855,4 +862,85 @@ function tcListar_(coleccion, campos) {
     token = r.nextPageToken || '';
   } while (token);
   return out;
+}
+
+/**
+ * =========================================================================
+ * RESUMEN PÚBLICO PARA EL WIDGET DE ANDROID «CONVOCATORIAS 2027» (dic. 2026)
+ * =========================================================================
+ * Publica el documento conv2027pub/resumen, que se lee SIN clave (regla
+ * aparte en firestore.rules). Solo contiene, por UT/OCT activa, una fila por
+ * proceso real: [modalidad, estado registrado, inicio del 1er acto, fin del
+ * 2do acto, zona, N° de convocatoria], y los feriados. No lleva nombres de
+ * proveedores, montos, precios, RUC, correos ni especialistas. Los procesos
+ * de prueba no se publican.
+ *
+ * Se actualiza al guardar o eliminar un proceso (tcResumenCambio_) y en la
+ * revisión de cada hora (tcSincronizarTodo) se rehace completo.
+ */
+var TC_PUB = 'conv2027pub/resumen';
+
+/** Fila pública de un proceso a partir del documento que arma tcConstruir_. */
+function tcFilaPublica_(doc) {
+  var a = (doc && doc.actos) || [];
+  return [String(doc.ut || '').toUpperCase(), String(doc.mod || ''), String(doc.est || ''),
+    a[0] ? String(a[0][0] || '') : '', a[1] ? String(a[1][1] || '') : '',
+    String(doc.zona || '').slice(0, 40), String(doc.conv || '').slice(0, 40)];
+}
+
+/** Documento del resumen. filas: { id: [UT, modalidad, estado, inicio de la convocatoria y publicación, fin del 2do acto, zona, N° de convocatoria] } */
+function tcResumenDoc_(filas) {
+  var uts = leerTabla_('UT').filter(function (u) { return String(u.activo) !== 'No'; }).map(function (u) {
+    var c = String(u.codigo).toUpperCase();
+    return { c: c, n: String(u.nombre || c), p: [] };
+  });
+  var pos = {};
+  uts.forEach(function (u, i) { pos[u.c] = i; });
+  Object.keys(filas).sort().forEach(function (id) {
+    var f = filas[id];
+    if (f && pos[f[0]] !== undefined) uts[pos[f[0]]].p.push(f.slice(1));
+  });
+  var ahora = tcAhora_(), fer = [];
+  try { // feriados de la herramienta, como 'aaaa-mm-dd', para que el widget salte a la siguiente fecha hábil
+    fer = (tcContexto_().feriados || []).map(function (f) {
+      var v = f && typeof f === 'object' && !(f instanceof Date) ? (f.fecha || f.f || f.dia || '') : f;
+      if (v instanceof Date) return Utilities.formatDate(v, 'America/Lima', 'yyyy-MM-dd');
+      var m = /(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
+      if (m) return m[0];
+      m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(String(v || ''));
+      return m ? m[3] + '-' + m[2] + '-' + m[1] : '';
+    }).filter(String).slice(0, 80);
+  } catch (e) { fer = []; }
+  return { d: JSON.stringify({ t: ahora, uts: uts, fer: fer }), x: JSON.stringify(filas), t: ahora };
+}
+
+/** Cambia una fila del resumen (fila null = quitar el proceso). Nunca lanza errores. */
+function tcResumenCambio_(id, fila) {
+  try {
+    if (!id) return [];
+    var r = tcPedir_('get', TC_BASE + '/' + tcRuta_(TC_PUB) + '?mask.fieldPaths=x', undefined, 1);
+    var filas = {};
+    try { filas = JSON.parse(tcCampo_(r && r.fields, 'x') || '{}') || {}; } catch (e) { filas = {}; }
+    if (fila) filas[id] = fila; else delete filas[id];
+    return [{ ruta: TC_PUB, datos: tcResumenDoc_(filas) }];
+  } catch (e) { tcError_('Resumen público', e); return []; }
+}
+
+/** Para probar desde el editor: rehace el resumen con todos los procesos y muestra los conteos en el registro. */
+function tcPublicarResumenPublico() {
+  var ctx = tcContexto_(true), filas = {};
+  indiceProcesos_().forEach(function (x) {
+    if (tcEsPrueba_(x) || !x.archivo_id) return;
+    try {
+      var proc = JSON.parse(DriveApp.getFileById(x.archivo_id).getBlob().getDataAsString('UTF-8'));
+      try { Calc.normalizarPaquetes(proc); } catch (e) { }
+      var idx = { actos: '', crono_inicio: '', crono_fin: '' };
+      resumenIndice_(proc, idx);
+      filas[x.id] = tcFilaPublica_(tcConstruir_(proc, idx, ctx).doc);
+    } catch (e) { console.warn('Resumen público, proceso ' + x.id + ': ' + e.message); }
+  });
+  var doc = tcResumenDoc_(filas);
+  tcLote_([{ ruta: TC_PUB, datos: doc }], 3);
+  JSON.parse(doc.d).uts.forEach(function (u) { console.log(u.n + ': ' + u.p.length + ' procesos'); });
+  console.log('Resumen público publicado: ' + Object.keys(filas).length + ' procesos.');
 }
