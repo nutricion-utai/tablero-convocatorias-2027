@@ -431,6 +431,50 @@
     return g.length === 1 && g[0].pf !== null && g[0].pf !== undefined ? g[0].pf : null;
   }
   function nombrePaq(p, k) { var r = (p.res || []).find(function (x) { return x.p === k && x.np; }); if (r) return r.np; var q = (p.paqs || []).find(function (x) { return x.c === k; }); return q ? q.n : ''; }
+  /** ¿El paquete es de alimentos no perecibles, perecibles o de ambos (modalidad excepcional: un solo paquete NP con los dos)? */
+  function tipoPaq(mod, cod) { return mod === 'EXC' ? 'ambos' : String(cod || '').toUpperCase() === 'NP' ? 'np' : 'p'; }
+  /** Listado de proveedores: una fila por UT/OCT y proveedor, con los CG atendidos con alimentos no perecibles y perecibles.
+   *  El N° de CG suma los CG de cada proceso en que el proveedor tiene adjudicado un paquete de ese tipo. */
+  function listadoProveedores(arr) {
+    var M = {};
+    proveedoresAdjudicados(arr).forEach(function (x) {
+      var porUT = {};
+      x.lPaq.forEach(function (q) {
+        var u = porUT[q.p.ut] = porUT[q.p.ut] || { np: {}, pe: {} }, t = tipoPaq(q.p.mod, q.paq);
+        if (t !== 'p') u.np[q.p.id] = q.p.ncg || 0;
+        if (t !== 'np') u.pe[q.p.id] = q.p.ncg || 0;
+      });
+      Object.keys(porUT).forEach(function (ut) {
+        var u = porUT[ut], suma = function (o) { return Object.keys(o).reduce(function (s, k) { return s + o[k]; }, 0); };
+        M[ut + '|' + x.k] = { ut: ut, utn: String(x.uts[ut] || ut).toUpperCase(), nom: x.nom, ruc: x.ruc, np: suma(u.np), pe: suma(u.pe) };
+      });
+    });
+    return Object.keys(M).map(function (k) { return M[k]; }).sort(function (a, b) { return a.utn.localeCompare(b.utn, 'es') || a.nom.localeCompare(b.nom, 'es'); });
+  }
+  function tituloListado() { return 'Listado de proveedores del rubro de Adquisición de Alimentos Periodo 2027 - Corte al ' + L.fecha(L.hoyLima()); }
+  function htmlListado(arr) {
+    var base = listadoProveedores(arr); S._baseLP = base;
+    var sel = base.filter(function (y) { return pasaLP(y); });
+    var activos = COLLP.filter(function (c) { return S.f31[c.k]; }).map(function (c) { return c.f; });
+    var tot = function (k) { return sel.reduce(function (s, y) { return s + (y[k] || 0); }, 0); };
+    return '<div class="card"><div class="cab"><h2>' + esc(tituloListado()) + '</h2><span class="der"><button class="btn" id="csvLP">Descargar CSV</button></span></div>' +
+      '<p class="nota">Una fila por Unidad Territorial y proveedor. El N° de CG suma los CG de cada proceso en que el proveedor tiene adjudicado el paquete de alimentos no perecibles o perecibles (en la modalidad excepcional, el paquete único cuenta en ambas columnas). No se publica el RUC de las personas naturales. Use el embudo de cada encabezado para filtrar, como en una hoja de cálculo.' +
+      (activos.length ? ' Filtrada por ' + esc(listaY31(activos)) + ' · <button class="lnk" data-flpclear>Quitar filtros de la tabla</button>' : '') + '</p>' +
+      (sel.length || activos.length ? '<div class="scroll"><table class="tb lp"><thead><tr>' + COLLP.map(th31).join('') + '</tr></thead><tbody>' +
+        sel.map(function (y) {
+          return '<tr><td>' + esc(y.utn) + '</td><td>' + esc(y.nom) + '</td><td class="n tn">' + esc(y.ruc) + '</td><td class="n">' + (y.np ? num(y.np) : '') + '</td><td class="n">' + (y.pe ? num(y.pe) : '') + '</td></tr>';
+        }).join('') + (sel.length ? '' : '<tr><td colspan="5">' + vacio('Ninguna fila coincide con los filtros de la tabla.') + '</td></tr>') +
+        '</tbody><tfoot><tr><td colspan="3"><b>Total</b> <span class="muted">(' + num(sel.length) + ' fila' + (sel.length === 1 ? '' : 's') + ')</span></td><td class="n"><b>' + num(tot('np')) + '</b></td><td class="n"><b>' + num(tot('pe')) + '</b></td></tr></tfoot></table></div>' : vacio('Sin proveedores adjudicados.')) + '</div>';
+  }
+  function descargarCSVListado() {
+    var filas = listadoProveedores(todos()).filter(function (y) { return pasaLP(y); });
+    var cab = ['Unidad Territorial', 'Nombre o razón social del proveedor', 'N° DNI / RUC', 'N° CG alimentos no perecibles', 'N° CG alimentos perecibles'];
+    var csv = '﻿' + [[tituloListado()], cab].concat(filas.map(function (y) { return [y.utn, y.nom, y.ruc, y.np || '', y.pe || '']; })).map(function (r) { return r.map(function (v) { v = v === null || v === undefined ? '' : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'listado-proveedores-2027_' + L.hoyLima() + '.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
   function vistaProveedores(arr) {
     if (!S.preciosPedidos && H.pedirPrecios) { S.preciosPedidos = true; H.pedirPrecios(); }
     if (!S.preciosListos) return '<div class="card">' + vacio('Cargando los proveedores adjudicados…') + '</div>';
@@ -461,7 +505,7 @@
               '</span></td><td>' + badgeEst(q.p.e) + '</td><td class="n">' + num(q.n) + '</td><td class="n">' + (pf !== null ? L.soles(pf) : '<span class="muted">-</span>') + '</td></tr>';
           }).join('') + '</tbody></table></td></tr>';
       }).join('') + '</tbody></table></div>' : vacio('Ningún proveedor coincide con la búsqueda.');
-    return h + '</div>';
+    return h + '</div>' + htmlListado(arr);
   }
   function descargarCSVProveedores() {
     var lista = proveedoresAdjudicados(todos()), q = L.norm(S.qPrv);
@@ -595,7 +639,20 @@
     { k: 'r', t: 'Respuestas guardadas', f: 'respuestas guardadas', o: 'fecha', v: function (y) { return [y.x.r ? L.fecha(y.x.r.slice(0, 10)) : 'Sin respuestas']; } },
     { k: 'w', t: 'Word generado', f: 'Word generado', o: 'fecha', v: function (y) { return [y.x.w ? L.fecha(y.x.w.slice(0, 10)) : 'No generado']; } }
   ];
-  function col31(k) { return COL31.filter(function (c) { return c.k === k; })[0]; }
+  // listado de proveedores (pestaña Proveedores adjudicados): mismas listas por encabezado que el reporte de la Ley 31071, con claves «lp_»
+  var vacia = function (v) { return v === '' ? '(Vacías)' : v; };
+  var COLLP = [
+    { k: 'lp_ut', t: 'Unidad Territorial', f: 'Unidad Territorial', v: function (y) { return [y.utn]; } },
+    { k: 'lp_nom', t: 'Nombre o razón social del proveedor', f: 'nombre o razón social', v: function (y) { return [y.nom]; } },
+    { k: 'lp_ruc', t: 'N° DNI / RUC', f: 'N° DNI / RUC', v: function (y) { return [y.ruc]; }, txt: vacia },
+    { k: 'lp_np', t: 'N° CG alimentos no perecibles', f: 'N° de CG de alimentos no perecibles', n: true, o: 'num', v: function (y) { return [y.np ? String(y.np) : '']; }, txt: vacia },
+    { k: 'lp_p', t: 'N° CG alimentos perecibles', f: 'N° de CG de alimentos perecibles', n: true, o: 'num', v: function (y) { return [y.pe ? String(y.pe) : '']; }, txt: vacia }
+  ];
+  function esLP(k) { return /^lp_/.test(k); }
+  function col31(k) { return COL31.concat(COLLP).filter(function (c) { return c.k === k; })[0]; }
+  function pasaLP(y, excepto) {
+    return COLLP.every(function (c) { var sel = S.f31[c.k]; return !sel || c.k === excepto || c.v(y).some(function (v) { return sel.indexOf(v) >= 0; }); });
+  }
   /** ¿La fila pasa los filtros por encabezado? Sin contar el de la columna «excepto». Una fila pasa si alguno de sus valores está marcado. */
   function pasaF31(y, excepto) {
     return COL31.every(function (c) { var sel = S.f31[c.k]; return !sel || c.k === excepto || c.v(y).some(function (v) { return sel.indexOf(v) >= 0; }); });
@@ -604,7 +661,7 @@
     if (c.o === 'filas') return vals;
     var a = vals.slice();
     if (Array.isArray(c.o)) return a.sort(function (x, y) { return c.o.indexOf(x) - c.o.indexOf(y); });
-    if (c.o === 'num') return a.sort(function (x, y) { return Number(x) - Number(y); });
+    if (c.o === 'num') return a.sort(function (x, y) { return x === '' ? -1 : y === '' ? 1 : Number(x) - Number(y); });
     if (c.o === 'fecha') {   // primero «Sin respuestas» / «No generado», luego las fechas de la más antigua a la más reciente
       var cl = function (v) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v); return m ? m[3] + m[2] + m[1] : ''; };
       return a.sort(function (x, y) { var p = cl(x), q = cl(y); return p === q ? 0 : !p ? -1 : !q ? 1 : p < q ? -1 : 1; });
@@ -641,7 +698,7 @@
     if (abierto && abierto.getAttribute('data-col') === k) { cerrarF31(true); return; }
     cerrarF31();
     var c = col31(k); if (!c) return;
-    var filas = (S._base31 || []).filter(function (y) { return pasaF31(y, k); }), cuenta = {}, vals = [];
+    var filas = esLP(k) ? (S._baseLP || []).filter(function (y) { return pasaLP(y, k); }) : (S._base31 || []).filter(function (y) { return pasaF31(y, k); }), cuenta = {}, vals = [];
     filas.forEach(function (y) { c.v(y).forEach(function (v) { if (!(v in cuenta)) { cuenta[v] = 0; vals.push(v); } cuenta[v]++; }); });
     (S.f31[k] || []).forEach(function (v) { if (!(v in cuenta)) { cuenta[v] = 0; vals.push(v); } });
     vals = ordenValores31(c, vals);
@@ -874,12 +931,13 @@
       if (d.matches('details[data-actg]')) { if (d.open) S.actAbiertos.add(d.getAttribute('data-actg')); else S.actAbiertos.delete(d.getAttribute('data-actg')); }
     }, true);
     document.addEventListener('click', function (ev) {
-      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-prv],[data-agagr],[data-utag],[data-sit],[data-f31],[data-f31clear],#csv,#csvPrv,.cerrar,#modal');
+      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-prv],[data-agagr],[data-utag],[data-sit],[data-f31],[data-f31clear],[data-flpclear],#csv,#csvPrv,#csvLP,.cerrar,#modal');
       if (!t) return;
       if (t.id === 'modal') { if (ev.target === t) cerrar(); return; }
       if (t.classList.contains('cerrar')) { cerrar(); return; }
       if (t.id === 'csv') { descargarCSV(); return; }
       if (t.id === 'csvPrv') { descargarCSVProveedores(); return; }
+      if (t.id === 'csvLP') { descargarCSVListado(); return; }
       if (t.hasAttribute('data-abrir')) { abrir(t.getAttribute('data-abrir')); return; }
       if (t.hasAttribute('data-sit')) {   // cifra del reporte: equivale al filtro de la columna Situación
         var sv = t.getAttribute('data-sit');
@@ -887,7 +945,8 @@
         cerrarF31(); programar(); return;
       }
       if (t.hasAttribute('data-f31')) { abrirF31(t.getAttribute('data-f31'), t); return; }
-      if (t.hasAttribute('data-f31clear')) { S.f31 = {}; cerrarF31(); programar(); return; }
+      if (t.hasAttribute('data-f31clear')) { Object.keys(S.f31).forEach(function (k) { if (!esLP(k)) delete S.f31[k]; }); cerrarF31(); programar(); return; }
+      if (t.hasAttribute('data-flpclear')) { Object.keys(S.f31).forEach(function (k) { if (esLP(k)) delete S.f31[k]; }); cerrarF31(); programar(); return; }
       if (t.hasAttribute('data-utag')) { var cu = t.getAttribute('data-utag'); S.f.ut = S.f.ut === cu ? '' : cu; opcionesFiltros(); guardarFiltros(); programar(); window.scrollTo({ top: 0 }); return; }
       if (t.hasAttribute('data-agagr')) { S.agAgr = t.getAttribute('data-agagr') === 'acto' ? 'acto' : 'ut'; try { localStorage.setItem('conv2027_agagr', S.agAgr); } catch (e) { } programar(); return; }
       if (t.hasAttribute('data-quitar')) { S.f[t.getAttribute('data-quitar')] = ''; guardarFiltros(); programar(); return; }
