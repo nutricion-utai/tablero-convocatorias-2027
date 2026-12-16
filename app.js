@@ -14,12 +14,12 @@
     meta: null, P: new Map(), PR: new Map(), vivo: [], vivoG: [], vivoUT: new Map(), estado: null,
     preciosPedidos: false, preciosListos: false, listo: false,
     f: { ut: '', sect: '', mod: '', est: '', q: '', paso: '', acto: '' },
-    vista: 'res', orden: 'ut', diasAg: 14, agAgr: 'ut', abierto: null, abiertoPre: {}, recientes: new Map(), ultimoAviso: '', qPre: '',
+    vista: 'res', orden: 'ut', diasAg: 14, agAgr: 'ut', abierto: null, abiertoPre: {}, abiertoPrv: {}, qPrv: '', recientes: new Map(), ultimoAviso: '', qPre: '',
     actCerradas: new Set(), actAbiertos: new Set(),
     r31: null, r31Listo: false, f31: {}   // herramienta 2.0.83: reporte semestral de la Ley N° 31071; f31: filtros por encabezado de su tabla
   };
   var H = {};      // acciones que entrega boot.mjs: pedirPrecios(), salir()
-  var VISTAS = { res: ['#vRes', 'resumen'], pro: ['#vPro', 'procesos'], cro: ['#vCro', 'cronograma'], pre: ['#vPre', 'resultados'], r31: ['#vR31', 'reporte-ley-31071'], act: ['#vAct', 'actividad'] };
+  var VISTAS = { res: ['#vRes', 'resumen'], pro: ['#vPro', 'procesos'], cro: ['#vCro', 'cronograma'], pre: ['#vPre', 'resultados'], prv: ['#vPrv', 'proveedores'], r31: ['#vR31', 'reporte-ley-31071'], act: ['#vAct', 'actividad'] };
   var NOMBRE_EST = { curso: 'en curso', alerta: 'con alerta de agricultura familiar', alta: 'con convocatoria pública iniciada sin AF culminada' };
 
   // ==================================================================== datos que llegan
@@ -397,6 +397,90 @@
     return h;
   }
 
+  // ==================================================================== PROVEEDORES ADJUDICADOS
+  /** Proveedores con al menos un alimento adjudicado (precios publicados), agrupados por RUC o, si no se publica (persona natural), por nombre. */
+  function proveedoresAdjudicados(arr) {
+    var ps = filtrar(arr), ids = {}; ps.forEach(function (p) { ids[p.id] = p; });
+    var M = {};
+    S.PR.forEach(function (d, id) {
+      var p = ids[id]; if (!p) return;
+      (d.f || []).forEach(function (r) {
+        var nom = String(r[7] || '').trim(), ruc = String(r[8] || '').trim();
+        if (!nom && !ruc) return;
+        var k = ruc || 'n:' + L.norm(nom), x = M[k] = M[k] || { k: k, ruc: ruc, noms: {}, uts: {}, procs: {}, paqs: {}, mods: {}, n: 0, af: 0 };
+        x.noms[nom] = (x.noms[nom] || 0) + 1; x.uts[p.ut] = p.utn; x.mods[p.mod] = true; x.n++; if (p.mod === 'AF') x.af++;
+        x.procs[id] = true;
+        var kp = id + '|' + r[0], q = x.paqs[kp] = x.paqs[kp] || { p: p, paq: r[0], n: 0 };
+        q.n++;
+      });
+    });
+    return Object.keys(M).map(function (k) {
+      var x = M[k];
+      x.nom = Object.keys(x.noms).sort(function (a, b) { return x.noms[b] - x.noms[a] || a.localeCompare(b, 'es'); })[0] || '(sin nombre)';
+      x.otros = Object.keys(x.noms).filter(function (n) { return n !== x.nom; });
+      x.nUT = Object.keys(x.uts).length; x.nProc = Object.keys(x.procs).length;
+      x.lPaq = Object.keys(x.paqs).map(function (kp) { return x.paqs[kp]; })
+        .sort(function (a, b) { return String(a.p.utn).localeCompare(String(b.p.utn), 'es') || String(a.p.zona).localeCompare(String(b.p.zona), 'es') || String(a.paq).localeCompare(String(b.paq), 'es'); });
+      return x;
+    }).sort(function (a, b) { return b.nProc - a.nProc || b.n - a.n || a.nom.localeCompare(b.nom, 'es'); });
+  }
+  /** Precio final ofertado por el ganador del paquete (solo convocatoria pública con un solo ganador). */
+  function precioFinalPaq(p, k) {
+    if (p.mod === 'AF') return null;
+    var g = (p.res || []).filter(function (r) { return r.p === k && r.s; });
+    return g.length === 1 && g[0].pf !== null && g[0].pf !== undefined ? g[0].pf : null;
+  }
+  function nombrePaq(p, k) { var r = (p.res || []).find(function (x) { return x.p === k && x.np; }); if (r) return r.np; var q = (p.paqs || []).find(function (x) { return x.c === k; }); return q ? q.n : ''; }
+  function vistaProveedores(arr) {
+    if (!S.preciosPedidos && H.pedirPrecios) { S.preciosPedidos = true; H.pedirPrecios(); }
+    if (!S.preciosListos) return '<div class="card">' + vacio('Cargando los proveedores adjudicados…') + '</div>';
+    var lista = proveedoresAdjudicados(arr), q = L.norm(S.qPrv);
+    var vis = lista.filter(function (x) { return !q || L.norm(x.nom + ' ' + x.otros.join(' ') + ' ' + x.ruc).indexOf(q) >= 0; });
+    var procs = {}; lista.forEach(function (x) { Object.keys(x.procs).forEach(function (id) { procs[id] = true; }); });
+    var h = '<div class="kpis">' + kpi(num(lista.length), 'proveedores adjudicados', 'data-noop') +
+      kpi(num(lista.filter(function (x) { return x.af; }).length), 'con adjudicaciones por invitación AF', 'data-noop') +
+      kpi(num(lista.filter(function (x) { return x.nProc > 1; }).length), 'adjudicados en más de un proceso', 'data-noop') +
+      kpi(num(lista.filter(function (x) { return x.nUT > 1; }).length), 'adjudicados en más de una UT/OCT', 'data-noop') +
+      kpi(num(Object.keys(procs).length), 'procesos con proveedor adjudicado', 'data-noop') + '</div>';
+    if (!lista.length) return h + '<div class="card">' + vacio('Aún no hay proveedores adjudicados en ' + esc(filtroActivoTxt()) + '. Aparecerán aquí en cuanto una UT/OCT registre la evaluación de cotizaciones con precios adjudicados.') + '</div>';
+    h += '<div class="card"><div class="cab"><h2>Proveedores adjudicados</h2><span class="nota">Proveedores con al menos un alimento adjudicado, según los precios registrados en la herramienta. No se publica el RUC de las personas naturales. Haga clic en un proveedor para ver sus paquetes adjudicados.</span>' +
+      '<span class="der"><input id="qPrv" type="search" placeholder="Buscar proveedor o RUC" value="' + esc(S.qPrv) + '"> <button class="btn" id="csvPrv">Descargar CSV</button></span></div>';
+    h += vis.length ? '<div class="scroll"><table class="tb"><thead><tr><th>Proveedor</th><th>RUC</th><th>UT/OCT</th><th class="n">Procesos</th><th class="n">Paquetes</th><th class="n">Alimentos adjudicados</th><th>Modalidad</th></tr></thead><tbody>' +
+      vis.map(function (x) {
+        var ab = !!S.abiertoPrv[x.k], uts = Object.keys(x.uts).map(function (c) { return x.uts[c]; }).sort(function (a, b) { return a.localeCompare(b, 'es'); });
+        var mods = ['AF', 'CP_ZONA', 'CP_CG', 'EXC'].concat(Object.keys(x.mods)).filter(function (m, i, a) { return x.mods[m] && a.indexOf(m) === i; }).map(chipMod).join(' ');
+        var main = '<tr class="fila' + (ab ? ' abierta' : '') + '" data-prv="' + esc(x.k) + '" tabindex="0"><td><span class="flecha" aria-hidden="true">' + (ab ? '▾' : '▸') + '</span> ' + esc(x.nom) +
+          (x.otros.length ? ' <span class="muted" title="' + esc('También registrado como: ' + x.otros.join('; ')) + '">(+' + x.otros.length + ' nombre' + (x.otros.length === 1 ? '' : 's') + ')</span>' : '') +
+          '</td><td class="tn">' + (x.ruc ? esc(x.ruc) : '<span class="muted">-</span>') + '</td><td class="sm">' + esc(uts.join(', ')) + '</td><td class="n">' + num(x.nProc) + '</td><td class="n">' + num(x.lPaq.length) +
+          '</td><td class="n">' + num(x.n) + (x.af && x.af < x.n ? ' <span class="muted">(' + num(x.af) + ' AF)</span>' : '') + '</td><td>' + mods + '</td></tr>';
+        if (!ab) return main;
+        return main + '<tr class="det"><td colspan="7"><table class="tb in"><thead><tr><th>UT/OCT · Zona o CG</th><th>Modalidad</th><th>Paquete</th><th>Estado del proceso</th><th class="n">Alimentos adjudicados</th><th class="n">Precio final ofertado</th></tr></thead><tbody>' +
+          x.lPaq.map(function (q) {
+            var pf = precioFinalPaq(q.p, q.paq);
+            return '<tr><td><button class="lnk" data-abrir="' + esc(q.p.id) + '">' + esc(q.p.utn) + ' · ' + esc(q.p.zona) + '</button></td><td>' + chipMod(q.p.mod) + '</td><td>' + esc(q.paq) + ' <span class="muted">' + esc(nombrePaq(q.p, q.paq)) +
+              '</span></td><td>' + badgeEst(q.p.e) + '</td><td class="n">' + num(q.n) + '</td><td class="n">' + (pf !== null ? L.soles(pf) : '<span class="muted">-</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></td></tr>';
+      }).join('') + '</tbody></table></div>' : vacio('Ningún proveedor coincide con la búsqueda.');
+    return h + '</div>';
+  }
+  function descargarCSVProveedores() {
+    var lista = proveedoresAdjudicados(todos()), q = L.norm(S.qPrv);
+    lista = lista.filter(function (x) { return !q || L.norm(x.nom + ' ' + x.otros.join(' ') + ' ' + x.ruc).indexOf(q) >= 0; });
+    var cab = ['Proveedor', 'Otros nombres registrados', 'RUC', 'UT/OCT', 'Zona o CG', 'Modalidad', 'Convocatoria', 'Paquete', 'Nombre del paquete', 'Estado del proceso', 'N° de alimentos adjudicados', 'Precio final ofertado (S/)', 'ID del proceso'];
+    var filas = [];
+    lista.forEach(function (x) {
+      x.lPaq.forEach(function (p) {
+        var pf = precioFinalPaq(p.p, p.paq);
+        filas.push([x.nom, x.otros.join('; '), x.ruc, p.p.utn, p.p.zona, L.MODALIDAD[p.p.mod] || p.p.mod, p.p.conv, p.paq, nombrePaq(p.p, p.paq), p.p.e, p.n, pf === null ? '' : pf, p.p.id]);
+      });
+    });
+    var csv = '﻿' + [cab].concat(filas).map(function (r) { return r.map(function (v) { v = v === null || v === undefined ? '' : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'proveedores-adjudicados-2027_' + L.hoyLima() + '.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
   // ==================================================================== ACTIVIDAD
   /** Hora de un registro: «13:40» si es de hoy; si no, «21/11 13:40». */
   function horaRegistro(t) { var s = String(t || ''); return s.slice(0, 10) === L.hoyLima() ? s.slice(11, 16) : L.fechaCorta(s) + ' ' + s.slice(11, 16); }
@@ -716,11 +800,12 @@
   function pintar() {
     if (!S.listo || !S.meta) return;
     var arr = todos();
-    var html = S.vista === 'res' ? vistaResumen(arr) : S.vista === 'pro' ? vistaProcesos(arr) : S.vista === 'cro' ? vistaCronograma(arr) : S.vista === 'pre' ? vistaPrecios(arr) : S.vista === 'r31' ? vistaR31() : vistaActividad(arr);
+    var html = S.vista === 'res' ? vistaResumen(arr) : S.vista === 'pro' ? vistaProcesos(arr) : S.vista === 'cro' ? vistaCronograma(arr) : S.vista === 'pre' ? vistaPrecios(arr) : S.vista === 'prv' ? vistaProveedores(arr) : S.vista === 'r31' ? vistaR31() : vistaActividad(arr);
     var cont = $(VISTAS[S.vista][0]), foco = document.activeElement && document.activeElement.id;
     cont.innerHTML = html;
     var o = $('#orden'); if (o) o.value = S.orden;
     if (foco === 'qPre') { var q = $('#qPre'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    if (foco === 'qPrv') { var q2 = $('#qPrv'); q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); }
     if (S._foco31) { var bf = document.querySelector('[data-f31="' + S._foco31 + '"]'); S._foco31 = ''; if (bf) bf.focus({ preventScroll: true }); }
     if (abierto31()) posF31();   // la tabla se volvió a dibujar con la lista de un filtro abierta
     if (S.abierto) pintarModal();
@@ -789,11 +874,12 @@
       if (d.matches('details[data-actg]')) { if (d.open) S.actAbiertos.add(d.getAttribute('data-actg')); else S.actAbiertos.delete(d.getAttribute('data-actg')); }
     }, true);
     document.addEventListener('click', function (ev) {
-      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-agagr],[data-utag],[data-sit],[data-f31],[data-f31clear],#csv,.cerrar,#modal');
+      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-prv],[data-agagr],[data-utag],[data-sit],[data-f31],[data-f31clear],#csv,#csvPrv,.cerrar,#modal');
       if (!t) return;
       if (t.id === 'modal') { if (ev.target === t) cerrar(); return; }
       if (t.classList.contains('cerrar')) { cerrar(); return; }
       if (t.id === 'csv') { descargarCSV(); return; }
+      if (t.id === 'csvPrv') { descargarCSVProveedores(); return; }
       if (t.hasAttribute('data-abrir')) { abrir(t.getAttribute('data-abrir')); return; }
       if (t.hasAttribute('data-sit')) {   // cifra del reporte: equivale al filtro de la columna Situación
         var sv = t.getAttribute('data-sit');
@@ -807,19 +893,21 @@
       if (t.hasAttribute('data-quitar')) { S.f[t.getAttribute('data-quitar')] = ''; guardarFiltros(); programar(); return; }
       if (t.hasAttribute('data-ut')) { S.f.ut = t.getAttribute('data-ut'); opcionesFiltros(); guardarFiltros(); cambiarVista('pro'); window.scrollTo({ top: 0 }); return; }
       if (t.hasAttribute('data-ali')) { var k = t.getAttribute('data-ali'); S.abiertoPre[k] = !S.abiertoPre[k]; programar(); return; }
+      if (t.hasAttribute('data-prv')) { var kv = t.getAttribute('data-prv'); S.abiertoPrv[kv] = !S.abiertoPrv[kv]; programar(); return; }
       if (t.hasAttribute('data-paso')) { var p = t.getAttribute('data-paso'); S.f.paso = S.f.paso === p ? '' : p; if (S.f.paso) { S.f.est = ''; S.f.acto = ''; } guardarFiltros(); if (S.f.paso) cambiarVista('pro'); else programar(); return; }
       if (t.hasAttribute('data-acto')) { var ak = t.getAttribute('data-acto'); S.f.acto = S.f.acto === ak ? '' : ak; if (S.f.acto) { S.f.est = ''; S.f.paso = ''; } guardarFiltros(); if (S.f.acto) { cambiarVista('cro'); window.scrollTo({ top: 0 }); } else programar(); return; }
       if (t.hasAttribute('data-est')) { var e = t.getAttribute('data-est'); S.f.est = S.f.est === e ? '' : e; if (e) { S.f.paso = ''; S.f.acto = ''; } guardarFiltros(); programar(); }
     });
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' && S.abierto) { cerrar(); return; }
-      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-abrir],div[data-abrir],tr[data-ali]')) { ev.preventDefault(); ev.target.click(); }
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-abrir],div[data-abrir],tr[data-ali],tr[data-prv]')) { ev.preventDefault(); ev.target.click(); }
     });
     document.addEventListener('change', function (ev) {
       if (ev.target.id === 'orden') { S.orden = ev.target.value; programar(); }
       if (ev.target.id === 'diasAg') { S.diasAg = Number(ev.target.value) || 14; programar(); }
     });
-    document.addEventListener('input', function (ev) { if (ev.target.id === 'qPre') { S.qPre = ev.target.value; programar(); } });
+    document.addEventListener('input', function (ev) { if (ev.target.id === 'qPre') { S.qPre = ev.target.value; programar(); }
+      if (ev.target.id === 'qPrv') { S.qPrv = ev.target.value; programar(); } });
     // tooltip
     var tip = $('#tip');
     var mostrar = function (el, x, y) { tip.innerHTML = el.getAttribute('data-tip'); tip.hidden = false; var r = tip.getBoundingClientRect(), W = window.innerWidth;
