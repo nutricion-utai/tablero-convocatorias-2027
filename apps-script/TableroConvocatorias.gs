@@ -299,6 +299,7 @@ function tcR31Doc_() {
   try { sgd = tcR31Sgd_(sem); } catch (e) { console.warn('Remisión SGD del reporte: ' + e.message); }
   leerTabla_('UT').filter(function (u) { return String(u.activo) !== 'No'; }).forEach(function (u) {
     var c = String(u.codigo).toUpperCase(), cond = R31.condicion(porUT[c] || [], sem), f = filas[c] || {};
+    if (cond.pendientes.length) { try { enCursoR31_(cond, cond.pendientes.map(function (x) { return leerProceso_(x.id); }), sem, cfg, (catalogo_() || {}).feriados || []); } catch (e) { } } // v2.3.2
     uts[c] = { af: cond.procesos.length, pend: cond.pendientes.map(function (x) { return [String(x.id || ''), String(x.zona || ''), String(x.estado || '')]; }),
       r: f.r || '', w: f.w || '' };
     if (sgd[c]) uts[c].sgd = sgd[c];
