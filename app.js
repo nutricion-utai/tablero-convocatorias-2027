@@ -642,15 +642,21 @@
 
   // ==================================================================== REPORTE LEY 31071 (herramienta 2.0.83)
   var SIT31 = {
+    // v2.3.1: remisión a la UTAI según el SGD (hoja R31071_SGD) y su revisión; manda la última remisión
+    conf: { t: 'Conforme (UTAI)', k: 'conformes por la UTAI', c: 'ok', d: 'Remitió el reporte por el SGD y la UTAI lo dio por conforme' },
+    obs: { t: 'Observado por la UTAI', k: 'observados por la UTAI', c: 'crit', d: 'La UTAI observó el último reporte remitido; falta que la UT/OCT lo subsane' },
+    env: { t: 'Enviado a la UTAI', k: 'enviados a la UTAI, en revisión', c: 'reg', d: 'Remitió el reporte (o su subsanación) por el SGD y la UTAI aún no lo revisa' },
     gen: { t: 'Word generado', k: 'con el Word generado', c: 'ok', d: 'Generó el Word del reporte en la herramienta con sus respuestas guardadas' },
     regen: { t: 'Generar de nuevo', k: 'deben generar de nuevo el Word', c: 'warn', d: 'Guardó respuestas después del último Word: ese Word no las incluye' },
     resp: { t: 'Respuestas guardadas, sin Word', k: 'con respuestas guardadas, sin Word', c: 'info', d: 'Respondió el formulario y aún no genera el Word' },
     listo: { t: 'Puede generarlo, sin respuestas', k: 'pueden generarlo, sin respuestas', c: 'gris', d: 'Cumple la condición para emitir y aún no guarda respuestas' },
     pend: { t: 'Invitaciones AF por culminar', k: 'con invitaciones AF por culminar', c: 'gris', d: 'Tiene invitaciones directas a la agricultura familiar del semestre que aún no están adjudicadas ni desiertas' }
   };
-  var ORDEN31 = ['gen', 'regen', 'resp', 'listo', 'pend'];
+  var ORDEN31 = ['conf', 'obs', 'env', 'gen', 'regen', 'resp', 'listo', 'pend'];
   /** Situación del reporte de una UT/OCT: horas del último guardado (r) y del último Word (w), invitaciones AF por culminar (pend). */
   function sitR31(x) {
+    var sg = x.sgd || [], u = sg[sg.length - 1];
+    if (u) return u[2] === 'conf' ? 'conf' : u[2] === 'obs' ? 'obs' : 'env';
     if (x.w && x.r && x.r > x.w) return 'regen';
     if (x.w) return 'gen';
     if (x.pend && x.pend.length) return 'pend';
@@ -681,8 +687,9 @@
     var a = x.sgd || [];
     if (!a.length) return '<span class="muted">Sin dato del SGD</span>';
     var u = a[a.length - 1], dt = function (d) { return d[1] ? L.fechaHora(d[1]) : 'sin fecha'; };
+    var rv = function (d) { return d[2] === 'obs' ? ' (observado)' : d[2] === 'conf' ? ' (conforme)' : ''; };
     return esc(u[0]) + '<br><span class="muted">' + esc(dt(u)) + '</span>' +
-      a.slice(0, -1).reverse().map(function (d) { return '<br><span class="muted">Antes: ' + esc(d[0]) + ' · ' + esc(dt(d)) + '</span>'; }).join('');
+      a.slice(0, -1).reverse().map(function (d) { return '<br><span class="muted">Antes: ' + esc(d[0]) + ' · ' + esc(dt(d)) + esc(rv(d)) + '</span>'; }).join('');
   }
   // listado de proveedores (pestaña Proveedores adjudicados): mismas listas por encabezado que el reporte de la Ley 31071, con claves «lp_»
   var vacia = function (v) { return v === '' ? '(Vacías)' : v; };
@@ -832,7 +839,7 @@
           '<td class="sm">' + (x.r ? esc(L.fechaHora(x.r)) : '<span class="muted">Sin respuestas</span>') + '</td>' +
           '<td class="sm">' + (x.w ? esc(L.fechaHora(x.w)) : '<span class="muted">No generado</span>') + '</td><td class="sm">' + celdaSgd31(x) + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. En la remisión a la UTAI se muestra el documento más reciente y, debajo, los anteriores (por ejemplo, una subsanación); “Sin dato del SGD” indica que su remisión aún no se ha cargado en el tablero, no que no la haya enviado. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
+      '<p class="nota" style="margin-top:10px">La situación toma primero la remisión a la UTAI: “Enviado a la UTAI” (en revisión, también cuando subsana una observación), “Observado por la UTAI” o “Conforme (UTAI)”, según la última remisión registrada. “Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. En la remisión a la UTAI se muestra el documento más reciente y, debajo, los anteriores (por ejemplo, una subsanación); “Sin dato del SGD” indica que su remisión aún no se ha cargado en el tablero, no que no la haya enviado. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
     return h;
   }
 

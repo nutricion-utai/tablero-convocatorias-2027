@@ -265,19 +265,20 @@ var TC_R31_PLAZOS = { '2026-II': '2026-12-30' }; // Memorando Múltiple N° 0008
 /**
  * v2.3.1: remisión del reporte a la UTAI según el SGD (hoja R31071_SGD, la llena la UTAI): por UT/OCT y semestre,
  * cada documento con su fecha y hora de registro, de la más antigua a la más reciente.
- * Columnas: Código UT | UT / OCT | Semestre | N° de documento | Fecha y hora (SGD) | Observación.
+ * Columnas: Código UT | UT / OCT | Semestre | N° de documento | Fecha y hora (SGD) | Observación | Revisión UTAI (Observado / Conforme).
  */
 var R31_SGD_HOJA = 'R31071_SGD';
 function tcR31Sgd_(sem) {
   var sh = db_().getSheetByName(R31_SGD_HOJA), out = {};
   if (!sh || sh.getLastRow() < 2) return out;
   var tz = sh.getParent().getSpreadsheetTimeZone();
-  sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(function (r) {
+  sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(7, sh.getMaxColumns())).getValues().forEach(function (r) {
     var c = r[0] ? codigoR31_(r[0], tz).toUpperCase() : '', doc = String(r[3] || '').trim();
     if (!c || !doc) return;
     if (String(r[2] || '').trim() && codigoR31_(r[2], tz) !== sem) return;
     var fh = r[4] instanceof Date ? Utilities.formatDate(r[4], 'America/Lima', "yyyy-MM-dd'T'HH:mm") : String(r[4] || '').trim();
-    (out[c] = out[c] || []).push([doc, fh]);
+    var rev = String(r[6] || '').trim(), e = /observ/i.test(rev) ? 'obs' : /conform|admit/i.test(rev) ? 'conf' : ''; // v2.3.1: revisión de la UTAI
+    (out[c] = out[c] || []).push(e ? [doc, fh, e] : [doc, fh]);
   });
   Object.keys(out).forEach(function (c) { out[c].sort(function (a, b) { return a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0; }); });
   return out;
