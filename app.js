@@ -672,8 +672,18 @@
       return e;
     } },
     { k: 'r', t: 'Respuestas guardadas', f: 'respuestas guardadas', o: 'fecha', v: function (y) { return [y.x.r ? L.fecha(y.x.r.slice(0, 10)) : 'Sin respuestas']; } },
-    { k: 'w', t: 'Word generado', f: 'Word generado', o: 'fecha', v: function (y) { return [y.x.w ? L.fecha(y.x.w.slice(0, 10)) : 'No generado']; } }
+    { k: 'w', t: 'Word generado', f: 'Word generado', o: 'fecha', v: function (y) { return [y.x.w ? L.fecha(y.x.w.slice(0, 10)) : 'No generado']; } },
+    // v2.3.1: documento con el que la UT/OCT remitió el reporte a la UTAI, según el SGD (el más reciente; los anteriores debajo)
+    { k: 'sgd', t: 'Remisión a la UTAI (SGD)', f: 'remisión a la UTAI', o: ['Remitido', 'Remitido más de una vez', 'Sin registro'], tip: 'Documento con el que la UT/OCT remitió el reporte a la UTAI, con la fecha y hora de registro en el SGD',
+      v: function (y) { var n = (y.x.sgd || []).length; return [!n ? 'Sin registro' : n > 1 ? 'Remitido más de una vez' : 'Remitido']; } }
   ];
+  function celdaSgd31(x) {
+    var a = x.sgd || [];
+    if (!a.length) return '<span class="muted">Sin registro</span>';
+    var u = a[a.length - 1], dt = function (d) { return d[1] ? L.fechaHora(d[1]) : 'sin fecha'; };
+    return esc(u[0]) + '<br><span class="muted">' + esc(dt(u)) + '</span>' +
+      a.slice(0, -1).reverse().map(function (d) { return '<br><span class="muted">Antes: ' + esc(d[0]) + ' · ' + esc(dt(d)) + '</span>'; }).join('');
+  }
   // listado de proveedores (pestaña Proveedores adjudicados): mismas listas por encabezado que el reporte de la Ley 31071, con claves «lp_»
   var vacia = function (v) { return v === '' ? '(Vacías)' : v; };
   var COLLP = [
@@ -801,7 +811,7 @@
       '<p class="nota">Reporte de las acciones para implementar la Ley N° 31071, Ley de Compras Estatales de Alimentos de Origen en la Agricultura Familiar, que cada UT/OCT genera en la herramienta de convocatorias como un reporte consolidado. ' +
       (r.mm ? 'Lo requirió el Memorando Múltiple N° ' + esc(r.mm) + (r.mmF ? ', del ' + L.fecha(r.mmF) : '') + '. ' : '') +
       (plazoTxt ? 'Plazo de remisión a la UTAI: <b>' + esc(plazoTxt) + '</b>. ' : '') +
-      'Se emite cuando todas las invitaciones directas a la agricultura familiar del semestre están culminadas (adjudicadas o desiertas). El tablero muestra lo registrado en la herramienta: la remisión a la UTAI por el SGD no se registra aquí.</p>' +
+      'Se emite cuando todas las invitaciones directas a la agricultura familiar del semestre están culminadas (adjudicadas o desiertas). El tablero muestra lo registrado en la herramienta y, en la última columna, el documento con el que cada UT/OCT remitió el reporte a la UTAI según el SGD.</p>' +
       (r.hab === false ? '<p class="nota"><span class="tag warn">Generación no habilitada</span> La UTAI aún no habilita la generación del Word por las UT/OCT.</p>' : '') + '</div>';
     h += '<div class="kpis">' + kpi(num(baseSit.length), 'UT/OCT', 'data-sit=""', S.f31.sit ? '' : ' activo') +
       ORDEN31.map(function (k) { return kpi(num(cnt[k]), SIT31[k].k, 'data-sit="' + k + '"', sitSel === k ? ' activo' : ''); }).join('') + '</div>';
@@ -820,9 +830,9 @@
         return '<tr><td><button class="lnk" data-ut="' + esc(y.u.c) + '">' + esc(y.u.n) + '</button></td><td>' + esc(y.u.s) + '</td>' +
           '<td><span class="tag ' + st.c + '" data-tip="' + et(st.d) + '">' + esc(st.t) + '</span></td><td class="n">' + num(x.af || 0) + '</td><td class="sm">' + pend + '</td>' +
           '<td class="sm">' + (x.r ? esc(L.fechaHora(x.r)) : '<span class="muted">Sin respuestas</span>') + '</td>' +
-          '<td class="sm">' + (x.w ? esc(L.fechaHora(x.w)) : '<span class="muted">No generado</span>') + '</td></tr>';
+          '<td class="sm">' + (x.w ? esc(L.fechaHora(x.w)) : '<span class="muted">No generado</span>') + '</td><td class="sm">' + celdaSgd31(x) + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
+      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. En la remisión a la UTAI se muestra el documento más reciente y, debajo, los anteriores (por ejemplo, una subsanación); “Sin registro” indica que aún no se ha registrado su remisión en el tablero, no que no la haya enviado. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
     return h;
   }
 
