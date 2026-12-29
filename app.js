@@ -729,7 +729,7 @@
   function descargarPNG31() {
     var tb = document.querySelector('.tb31'); if (!tb) return;
     var info = S._png31 || {}, F = 'Arial, Helvetica, sans-serif', E = 2, PAD = 16;
-    var ANCHO = [170, 105, 165, 78, 280, 120, 120, 250];
+    var ANCHO = [170, 160, 165, 78, 270, 120, 120, 260];
     var cab = COL31.map(function (c) { return c.t; });
     var filas = Array.prototype.slice.call(tb.querySelectorAll('tbody tr')).map(function (tr) {
       return Array.prototype.slice.call(tr.cells).map(function (td) {
