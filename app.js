@@ -725,6 +725,74 @@
     return '<th' + (c.n ? ' class="n"' : '') + (c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="thc">' + esc(c.t) +
       '<button type="button" class="thf' + (act ? ' act' : '') + '" data-f31="' + c.k + '" aria-haspopup="dialog" aria-expanded="' + (abierto31() === c.k ? 'true' : 'false') + '" aria-label="' + esc(et31 + (act ? ' (filtro activo)' : '')) + '" title="' + esc(et31) + '">' + ICO_F31 + '</button></span></th>';
   }
+  // PNG de la tabla "Situación por UT/OCT" tal como se ve (filtros incluidos), dibujada en un canvas
+  function descargarPNG31() {
+    var tb = document.querySelector('.tb31'); if (!tb) return;
+    var info = S._png31 || {}, F = 'Arial, Helvetica, sans-serif', E = 2, PAD = 16;
+    var ANCHO = [170, 105, 165, 78, 280, 120, 120, 250];
+    var cab = COL31.map(function (c) { return c.t; });
+    var filas = Array.prototype.slice.call(tb.querySelectorAll('tbody tr')).map(function (tr) {
+      return Array.prototype.slice.call(tr.cells).map(function (td) {
+        var tag = td.querySelector('.tag'), st = tag ? getComputedStyle(tag) : null;
+        return { t: (td.innerText || '').replace(/\u00a0/g, ' ').trim(), tag: tag ? { bg: st.backgroundColor, fg: st.color } : null, span: td.colSpan || 1 };
+      });
+    });
+    var cv = document.createElement('canvas'), cx = cv.getContext('2d');
+    function partir(txt, w, font) {
+      cx.font = font; var out = [];
+      String(txt).split('\n').forEach(function (par) {
+        var pal = par.split(/\s+/), lin = '';
+        pal.forEach(function (p) { var pr = lin ? lin + ' ' + p : p; if (cx.measureText(pr).width > w && lin) { out.push(lin); lin = p; } else lin = pr; });
+        out.push(lin);
+      });
+      return out;
+    }
+    var W = ANCHO.reduce(function (a, b) { return a + b; }, 0) + PAD * 2, LH = 15, FN = '12px ' + F, FB = 'bold 12px ' + F;
+    var tit = 'Situación por UT/OCT · Reporte semestral de la Ley N° 31071' + (info.sem ? ' · ' + info.sem : '');
+    var sub = (info.ambito || '') + ' · ' + num(info.n || filas.length) + (info.n !== info.de ? ' de ' + num(info.de) : '') + ' UT/OCT' + (info.filtros && info.filtros.length ? ' · filtrada por ' + listaY31(info.filtros) : '');
+    var subL = partir(sub, W - PAD * 2, '12px ' + F);
+    var hCab = Math.max.apply(null, cab.map(function (t, i) { return partir(t, ANCHO[i] - 12, FB).length; })) * LH + 12;
+    var alt = filas.map(function (f) {
+      if (f.length === 1) return LH + 12;
+      return Math.max.apply(null, f.map(function (c, i) { return partir(c.t, ANCHO[i] - 12, c.tag ? 'bold 11.5px ' + F : FN).length; })) * LH + 12;
+    });
+    var top = PAD + 26 + subL.length * 16 + 10;
+    var H = top + hCab + alt.reduce(function (a, b) { return a + b; }, 0) + 40;
+    cv.width = W * E; cv.height = H * E; cx.scale(E, E);
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.textBaseline = 'top';
+    cx.fillStyle = '#1a1a1a'; cx.font = 'bold 16px ' + F; cx.fillText(tit, PAD, PAD);
+    cx.fillStyle = '#555'; cx.font = '12px ' + F; subL.forEach(function (l, i) { cx.fillText(l, PAD, PAD + 26 + i * 16); });
+    var y = top;
+    cx.fillStyle = '#F3F4F6'; cx.fillRect(PAD, y, W - PAD * 2, hCab);
+    var x = PAD; cx.fillStyle = '#1a1a1a';
+    cab.forEach(function (t, i) { partir(t, ANCHO[i] - 12, FB).forEach(function (l, k) { cx.font = FB; cx.fillText(l, x + 6, y + 6 + k * LH); }); x += ANCHO[i]; });
+    y += hCab;
+    filas.forEach(function (f, r) {
+      cx.strokeStyle = '#E5E7EB'; cx.beginPath(); cx.moveTo(PAD, y); cx.lineTo(W - PAD, y); cx.stroke();
+      var x = PAD;
+      f.forEach(function (c, i) {
+        var w = f.length === 1 ? W - PAD * 2 : ANCHO[i];
+        if (c.tag) {
+          cx.font = 'bold 11.5px ' + F; var ls = partir(c.t, w - 12, cx.font), tw = Math.max.apply(null, ls.map(function (l) { return cx.measureText(l).width; }));
+          cx.fillStyle = c.tag.bg; cx.fillRect(x + 4, y + 4, tw + 6, ls.length * LH + 4);
+          cx.fillStyle = c.tag.fg; ls.forEach(function (l, k) { cx.fillText(l, x + 7, y + 6 + k * LH); });
+        } else {
+          cx.fillStyle = '#1a1a1a'; partir(c.t, w - 12, FN).forEach(function (l, k) { cx.font = FN; cx.fillText(l, x + 6, y + 6 + k * LH); });
+        }
+        x += w;
+      });
+      y += alt[r];
+    });
+    cx.strokeStyle = '#E5E7EB'; cx.beginPath(); cx.moveTo(PAD, y); cx.lineTo(W - PAD, y); cx.stroke();
+    cx.fillStyle = '#777'; cx.font = '11px ' + F;
+    var ahora = L.hoyLima ? L.fecha(L.hoyLima()) + (L.horaLima ? ' ' + L.horaLima() : '') : '';
+    cx.fillText('Fuente: herramienta Convocatorias de alimentos 2027 y SGD (remisiones). Imagen generada el ' + ahora + '.', PAD, y + 12);
+    cv.toBlob(function (b) {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(b);
+      a.download = 'situacion-reporte-31071' + (info.sem ? '-' + String(info.sem).replace(/[^\w-]+/g, '-') : '') + '.png';
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }, 'image/png');
+  }
   function abierto31() { var p = document.getElementById('f31pop'); return p ? p.getAttribute('data-col') : ''; }
   function cerrarF31(volver) {
     var p = document.getElementById('f31pop'); if (!p) return;
@@ -822,8 +890,10 @@
       (r.hab === false ? '<p class="nota"><span class="tag warn">Generación no habilitada</span> La UTAI aún no habilita la generación del Word por las UT/OCT.</p>' : '') + '</div>';
     h += '<div class="kpis">' + kpi(num(baseSit.length), 'UT/OCT', 'data-sit=""', S.f31.sit ? '' : ' activo') +
       ORDEN31.map(function (k) { return kpi(num(cnt[k]), SIT31[k].k, 'data-sit="' + k + '"', sitSel === k ? ' activo' : ''); }).join('') + '</div>';
+    S._png31 = { sem: r.semTxt || r.sem || '', ambito: ambito, n: sel.length, de: base.length, filtros: activos.slice() };
     h += '<div class="card"><div class="cab"><h2>Situación por UT/OCT</h2><span class="nota">' + num(sel.length) + (sel.length === base.length ? '' : ' de ' + num(base.length)) + ' UT/OCT' +
-      (activos.length ? ' · filtrada por ' + esc(listaY31(activos)) + ' · <button class="lnk" data-f31clear>Quitar filtros de la tabla</button>' : '') + '</span></div>';
+      (activos.length ? ' · filtrada por ' + esc(listaY31(activos)) + ' · <button class="lnk" data-f31clear>Quitar filtros de la tabla</button>' : '') + '</span>' +
+      '<span class="der"><button class="btn" id="png31" title="Descarga una imagen PNG de la tabla tal como se ve, con los filtros aplicados">Descargar PNG</button></span></div>';
     h += '<div class="scroll"><table class="tb tb31"><thead><tr>' + COL31.map(th31).join('') + '</tr></thead><tbody>' +
       (sel.length ? '' : '<tr><td colspan="' + COL31.length + '" class="muted">Ninguna UT/OCT de ' + esc(ambito) + ' cumple estos filtros.</td></tr>') +
       sel.map(function (y) {
@@ -983,13 +1053,14 @@
       if (d.matches('details[data-actg]')) { if (d.open) S.actAbiertos.add(d.getAttribute('data-actg')); else S.actAbiertos.delete(d.getAttribute('data-actg')); }
     }, true);
     document.addEventListener('click', function (ev) {
-      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-prv],[data-agagr],[data-utag],[data-sit],[data-f31],[data-f31clear],[data-flpclear],#csv,#csvPrv,#csvLP,.cerrar,#modal');
+      var t = ev.target.closest('[data-abrir],[data-est],[data-paso],[data-acto],[data-ut],[data-quitar],[data-ali],[data-prv],[data-agagr],[data-utag],[data-sit],[data-f31],[data-f31clear],[data-flpclear],#csv,#csvPrv,#csvLP,#png31,.cerrar,#modal');
       if (!t) return;
       if (t.id === 'modal') { if (ev.target === t) cerrar(); return; }
       if (t.classList.contains('cerrar')) { cerrar(); return; }
       if (t.id === 'csv') { descargarCSV(); return; }
       if (t.id === 'csvPrv') { descargarCSVProveedores(); return; }
       if (t.id === 'csvLP') { descargarCSVListado(); return; }
+      if (t.id === 'png31') { descargarPNG31(); return; }
       if (t.hasAttribute('data-abrir')) { abrir(t.getAttribute('data-abrir')); return; }
       if (t.hasAttribute('data-sit')) {   // cifra del reporte: equivale al filtro de la columna Situación
         var sv = t.getAttribute('data-sit');
