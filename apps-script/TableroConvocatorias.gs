@@ -273,7 +273,7 @@ function tcR31Sgd_(sem) {
   if (!sh || sh.getLastRow() < 2) return out;
   var tz = sh.getParent().getSpreadsheetTimeZone();
   sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(function (r) {
-    var c = String(r[0] || '').trim().toUpperCase(), doc = String(r[3] || '').trim();
+    var c = r[0] ? codigoR31_(r[0], tz).toUpperCase() : '', doc = String(r[3] || '').trim();
     if (!c || !doc) return;
     if (String(r[2] || '').trim() && codigoR31_(r[2], tz) !== sem) return;
     var fh = r[4] instanceof Date ? Utilities.formatDate(r[4], 'America/Lima', "yyyy-MM-dd'T'HH:mm") : String(r[4] || '').trim();
