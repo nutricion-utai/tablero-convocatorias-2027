@@ -674,12 +674,12 @@
     { k: 'r', t: 'Respuestas guardadas', f: 'respuestas guardadas', o: 'fecha', v: function (y) { return [y.x.r ? L.fecha(y.x.r.slice(0, 10)) : 'Sin respuestas']; } },
     { k: 'w', t: 'Word generado', f: 'Word generado', o: 'fecha', v: function (y) { return [y.x.w ? L.fecha(y.x.w.slice(0, 10)) : 'No generado']; } },
     // v2.3.1: documento con el que la UT/OCT remitió el reporte a la UTAI, según el SGD (el más reciente; los anteriores debajo)
-    { k: 'sgd', t: 'Remisión a la UTAI (SGD)', f: 'remisión a la UTAI', o: ['Remitido', 'Remitido más de una vez', 'Sin registro'], tip: 'Documento con el que la UT/OCT remitió el reporte a la UTAI, con la fecha y hora de registro en el SGD',
-      v: function (y) { var n = (y.x.sgd || []).length; return [!n ? 'Sin registro' : n > 1 ? 'Remitido más de una vez' : 'Remitido']; } }
+    { k: 'sgd', t: 'Remisión a la UTAI (SGD)', f: 'remisión a la UTAI', o: ['Remitido', 'Remitido más de una vez', 'Sin dato del SGD'], tip: 'Documento con el que la UT/OCT remitió el reporte a la UTAI, con la fecha y hora de registro en el SGD',
+      v: function (y) { var n = (y.x.sgd || []).length; return [!n ? 'Sin dato del SGD' : n > 1 ? 'Remitido más de una vez' : 'Remitido']; } }
   ];
   function celdaSgd31(x) {
     var a = x.sgd || [];
-    if (!a.length) return '<span class="muted">Sin registro</span>';
+    if (!a.length) return '<span class="muted">Sin dato del SGD</span>';
     var u = a[a.length - 1], dt = function (d) { return d[1] ? L.fechaHora(d[1]) : 'sin fecha'; };
     return esc(u[0]) + '<br><span class="muted">' + esc(dt(u)) + '</span>' +
       a.slice(0, -1).reverse().map(function (d) { return '<br><span class="muted">Antes: ' + esc(d[0]) + ' · ' + esc(dt(d)) + '</span>'; }).join('');
@@ -832,7 +832,7 @@
           '<td class="sm">' + (x.r ? esc(L.fechaHora(x.r)) : '<span class="muted">Sin respuestas</span>') + '</td>' +
           '<td class="sm">' + (x.w ? esc(L.fechaHora(x.w)) : '<span class="muted">No generado</span>') + '</td><td class="sm">' + celdaSgd31(x) + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. En la remisión a la UTAI se muestra el documento más reciente y, debajo, los anteriores (por ejemplo, una subsanación); “Sin registro” indica que aún no se ha registrado su remisión en el tablero, no que no la haya enviado. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
+      '<p class="nota" style="margin-top:10px">“Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. En la remisión a la UTAI se muestra el documento más reciente y, debajo, los anteriores (por ejemplo, una subsanación); “Sin dato del SGD” indica que su remisión aún no se ha cargado en el tablero, no que no la haya enviado. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
     return h;
   }
 
