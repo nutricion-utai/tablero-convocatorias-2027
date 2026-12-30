@@ -645,7 +645,7 @@
     // v2.3.1: remisión a la UTAI según el SGD (hoja R31071_SGD) y su revisión; manda la última remisión
     conf: { t: 'Conforme (UTAI)', k: 'conformes por la UTAI', c: 'ok', d: 'Remitió el reporte por el SGD y la UTAI lo dio por conforme' },
     obs: { t: 'Observado por la UTAI', k: 'observados por la UTAI', c: 'crit', d: 'La UTAI observó el último reporte remitido; falta que la UT/OCT lo subsane' },
-    env: { t: 'Enviado a la UTAI', k: 'enviados a la UTAI, en revisión', c: 'reg', d: 'Remitió el reporte (o su subsanación) por el SGD y la UTAI aún no lo revisa' },
+    env: { t: 'Enviado a la UTAI (en revisión)', k: 'enviados a la UTAI, en revisión', c: 'reg', d: 'Remitió el reporte (o su subsanación) por el SGD y la UTAI aún no lo revisa' },
     gen: { t: 'Word generado', k: 'con el Word generado', c: 'ok', d: 'Generó el Word del reporte en la herramienta con sus respuestas guardadas' },
     regen: { t: 'Generar de nuevo', k: 'deben generar de nuevo el Word', c: 'warn', d: 'Guardó respuestas después del último Word: ese Word no las incluye' },
     resp: { t: 'Respuestas guardadas, sin Word', k: 'con respuestas guardadas, sin Word', c: 'info', d: 'Respondió el formulario y aún no genera el Word' },
@@ -909,7 +909,7 @@
           '<td class="sm">' + (x.r ? esc(L.fechaHora(x.r)) : '<span class="muted">Sin respuestas</span>') + '</td>' +
           '<td class="sm">' + (x.w ? esc(L.fechaHora(x.w)) : '<span class="muted">No generado</span>') + '</td><td class="sm">' + celdaSgd31(x) + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<p class="nota" style="margin-top:10px">La situación toma primero la remisión a la UTAI: “Enviado a la UTAI” (en revisión, también cuando subsana una observación), “Observado por la UTAI” o “Conforme (UTAI)”, según la última remisión registrada. “Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. En la remisión a la UTAI se muestra el documento más reciente y, debajo, los anteriores (por ejemplo, una subsanación); “Sin dato del SGD” indica que su remisión aún no se ha cargado en el tablero, no que no la haya enviado. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
+      '<p class="nota" style="margin-top:10px">La situación toma primero la remisión a la UTAI: “Enviado a la UTAI (en revisión)” (también cuando subsana una observación), “Observado por la UTAI” o “Conforme (UTAI)”, según la última remisión registrada. “Generar de nuevo”: la UT/OCT guardó respuestas después de generar el Word, por lo que ese Word no las incluye. En la remisión a la UTAI se muestra el documento más reciente y, debajo, los anteriores (por ejemplo, una subsanación); “Sin dato del SGD” indica que su remisión aún no se ha cargado en el tablero, no que no la haya enviado. Las invitaciones AF son las directas a la agricultura familiar del semestre que no son de prueba ni están canceladas. Use el embudo de cada encabezado para filtrar la tabla. Haga clic en una UT/OCT para ver sus procesos.</p></div>';
     return h;
   }
 
